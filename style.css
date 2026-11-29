@@ -544,6 +544,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.4); }
 .pr-table th { text-align: left; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); padding: 6px 8px; }
 .pr-table td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .pr-table tr { break-inside: avoid; }
+.pr-big td { padding: 10px 8px; font-size: 15px; }
+.pr-big .pr-box { width: 20px; height: 20px; }
 .pr-table thead { display: table-header-group; }
 .pr-box { display: inline-block; width: 14px; height: 14px; border: 1.5px solid var(--ink); border-radius: 3px; }
 .pr-sub { margin: 20px 0 8px; font-size: 16px; }
@@ -567,3 +569,10 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.4); }
 /* Zugang noch nicht gestartet: nur ansehen */
 body.ro [data-ro] { opacity: .45; cursor: not-allowed; }
 .ro-note { margin-top: 0; }
+
+/* Kassenabschluss */
+.kasse-sum { display: flex; flex-wrap: wrap; gap: 8px 28px; align-items: center; padding: 10px 8px; border-top: 2px solid var(--line); margin-bottom: 18px; }
+.kasse-total { border-top: 2px solid var(--ink); font-size: 16px; }
+.kasse-diff { font-variant-numeric: tabular-nums; }
+.printonly { display: none; }
+@media print { .printonly { display: inline; } .kasse-in { display: none; } }

@@ -121,6 +121,7 @@
   showSound();
 
   // ---------- Anzeige ----------
+  SV.watchBattery();
   let scanCount = 0, lastScanAt = 0;
   function ago() {
     if (!lastScanAt) return '';

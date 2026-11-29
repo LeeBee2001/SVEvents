@@ -29,6 +29,7 @@
       <div class="field"><label for="what">Was?</label>
         <select id="what">
           <option value="guests">Gästeliste</option>
+          <option value="notfall">Notfall-Liste (falls das Netz ausfällt)</option>
           <option value="plan">Schichtplan und Ablauf</option>
           <option value="tickets">Tickets (mehrere pro Seite)</option>
         </select>
@@ -38,6 +39,11 @@
       <div class="field"><label for="gSort">Sortierung</label><select id="gSort"><option value="name">Nach Name</option><option value="klass">Nach Klasse, dann Name</option></select></div>
       <div class="field"><label for="gType">Ticketart</label><select id="gType"></select></div>
       <label class="check" style="align-self:end"><input id="gCancel" type="checkbox"> Stornierte mit auflisten</label>
+    </div>
+    <div class="toolbar" id="optNotfall" hidden>
+      <div class="field"><label for="nSort">Sortierung</label><select id="nSort"><option value="name">Nach Name</option><option value="klass">Nach Klasse, dann Name</option></select></div>
+      <div class="field"><label>&nbsp;</label><button class="btn secondary" type="button" id="csvBtn">Als CSV sichern (Backup)</button></div>
+      <div class="hint" style="align-self:end">Mit zwei Spalten zum Abhaken (Drin, Raus) und den letzten 6 Zeichen des Ticket-Codes zum Vergleichen. Ausdrucken, bevor der Abend startet. Die Liste ist ein Stand von jetzt.</div>
     </div>
     <div class="toolbar" id="optTickets" hidden>
       <div class="field"><label for="tType">Ticketart</label><select id="tType"></select></div>
@@ -98,6 +104,24 @@
         '<tr><td colspan="5" class="muted">Keine Gäste.</td></tr>') + '</tbody></table>';
   }
 
+  // Notfall-Liste: großzügige Zeilen zum Abhaken von Hand, falls das Netz ausfällt
+  async function notfall() {
+    let list = (await fetchTickets()).filter((t) => t.status !== 'cancelled');
+    list = sortBy(list, $('nSort').value);
+    $('sheet').innerHTML = head('Notfall-Liste', list.length + ' Gäste') +
+      '<table class="pr-table pr-big"><thead><tr><th style="width:44px">Drin</th><th style="width:44px">Raus</th><th>Name</th><th>Klasse</th><th>Ticketart</th><th style="width:90px">Code</th></tr></thead><tbody>' +
+      (list.map((t) => '<tr><td><span class="pr-box"></span></td><td><span class="pr-box"></span></td><td><b>' + esc(t.guest_name) + '</b></td><td>' + esc(t.guest_class || '') + '</td><td>' + esc(typeName(t.ticket_type_id)) + '</td><td class="mono">…' + esc(String(t.token || '').slice(-6)) + '</td></tr>').join('') ||
+        '<tr><td colspan="6" class="muted">Keine Gäste.</td></tr>') + '</tbody></table>';
+  }
+
+  async function backupCsv() {
+    try {
+      const list = (await fetchTickets());
+      const rows = [['Name', 'Klasse', 'Ticketart', 'Status', 'Ticket-Code']].concat(sortBy(list, 'name').map((t) => [t.guest_name, t.guest_class || '', typeName(t.ticket_type_id), t.status, t.token]));
+      SV.downloadCsv('gaeste-' + String(cur.name).replace(/[^\wäöüÄÖÜß-]+/g, '_') + '.csv', rows);
+    } catch (e) { SV.fail(e); }
+  }
+
   async function plan() {
     const t0 = new Date(cur.t0 || cur.starts_at || Date.now());
     const [ri, st, ro] = await Promise.all([
@@ -151,9 +175,10 @@
     const w = $('what').value;
     $('optGuests').hidden = w !== 'guests';
     $('optTickets').hidden = w !== 'tickets';
+    $('optNotfall').hidden = w !== 'notfall';
     $('sheet').innerHTML = '<p class="muted">Wird geladen …</p>';
     gen++;
-    try { await (w === 'guests' ? guests() : w === 'plan' ? plan() : tickets()); } catch (e) { SV.fail(e); }
+    try { await (w === 'guests' ? guests() : w === 'notfall' ? notfall() : w === 'plan' ? plan() : tickets()); } catch (e) { SV.fail(e); }
   }
 
   async function pick() {
@@ -168,7 +193,8 @@
   }
 
   $('printBtn').addEventListener('click', () => window.print());
-  ['what', 'gSort', 'gType', 'gCancel', 'tType', 'tSort'].forEach((id) => $(id).addEventListener('change', render));
+  $('csvBtn').addEventListener('click', backupCsv);
+  ['what', 'gSort', 'gType', 'gCancel', 'tType', 'tSort', 'nSort'].forEach((id) => $(id).addEventListener('change', render));
 
   try {
     events = await SV.loadEvents();

@@ -121,6 +121,7 @@
   let last = { token: '', at: 0 };
   let wake = null;
 
+  SV.watchBattery();
   const isAdmin = me.role === 'admin';   // Gästeliste und Handeinlass nur für Admins
   if (!isAdmin) { $('guestSec').hidden = true; $('guestSec').style.display = 'none'; }
   const direction = () => document.querySelector('input[name="dir"]:checked').value;

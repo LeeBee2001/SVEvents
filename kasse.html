@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<title>Kassenabschluss – SVEvents</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="content" hidden>
+  <div class="page-head">
+    <div>
+      <h1>Kassenabschluss</h1>
+      <p class="muted">Was jede Verkäuferin und jeder Verkäufer an Bargeld abgeben müsste, getrennt nach Ticketarten und Token-Stationen. Stornierte Tickets und Test-Tickets zählen nicht. Alle Beträge sind Soll-Werte aus dem System.</p>
+    </div>
+    <div class="actions"><button class="btn secondary" type="button" id="csvBtn">Als CSV</button><button class="btn" type="button" id="printBtn">Drucken / PDF</button></div>
+  </div>
+  <div id="empty" class="empty noprint" hidden><b>Noch kein Event</b>Lege unter „Events“ das erste Event an.</div>
+  <div id="eventPart" hidden>
+    <div class="toolbar noprint"><div class="field"><label for="eventSel">Event</label><select id="eventSel"></select></div></div>
+    <div id="sheet" class="pr-sheet"></div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  const ctx = await SV.start({ page: 'kasse', roles: ['admin'] });
+  if (!ctx) return;
+  const sb = ctx.sb;
+  const { $, esc, money, fmtDay, fmtTime } = SV;
+  let events = [], cur = null, data = null;
+  const n2 = (x) => Number(x || 0);
+
+  // Gezählt-Felder: nur zum Vergleichen am Bildschirm, nichts davon wird gespeichert
+  function diffText(soll, ist) {
+    if (ist === '' || ist == null || isNaN(Number(ist))) return '';
+    const d = Math.round((Number(ist) - soll) * 100) / 100;
+    return d === 0 ? 'stimmt' : (d > 0 ? '+' : '−') + money(Math.abs(d)).replace('-', '');
+  }
+
+  function render() {
+    if (!data) return;
+    const bySeller = new Map();
+    data.tickets.forEach((r) => {
+      const k = r.seller_id || 'x';
+      if (!bySeller.has(k)) bySeller.set(k, { name: r.seller, rows: [], helper: [] });
+      bySeller.get(k).rows.push(r);
+    });
+    data.stations.forEach((r) => {
+      const k = r.helper_id || 'x';
+      if (!bySeller.has(k)) bySeller.set(k, { name: r.helper, rows: [], helper: [] });
+      bySeller.get(k).helper.push(r);
+    });
+    const now = new Date();
+    let grand = 0, gt = 0, gs = 0, ticketsTotal = 0;
+    let h = '<div class="pr-head"><div><div class="pr-ev">' + esc(cur.name) + '</div><h2>Kassenabschluss</h2></div><div class="pr-meta">Stand: ' + esc(fmtDay(now) + ', ' + fmtTime(now)) + ' Uhr</div></div>';
+    const people = Array.from(bySeller.entries()).sort((a, b) => String(a[1].name).localeCompare(String(b[1].name), 'de'));
+    h += people.map(([id, p], i) => {
+      const tSum = p.rows.reduce((s, r) => s + n2(r.paid), 0), sSum = p.helper.reduce((s, r) => s + n2(r.paid), 0);
+      const sum = tSum + sSum; grand += sum; gt += tSum; gs += sSum; ticketsTotal += p.rows.reduce((s, r) => s + n2(r.count), 0);
+      return '<section class="pr-station"><h4>' + esc(p.name) + '</h4>' +
+        (p.rows.length ? '<table class="pr-table"><thead><tr><th>Ticketart</th><th class="right">Anzahl</th><th class="right">Listenpreis</th><th class="right">Rabatt</th><th class="right">Soll</th></tr></thead><tbody>' +
+          p.rows.map((r) => '<tr><td>' + esc(r.type) + '</td><td class="right num">' + r.count + '</td><td class="right num">' + esc(money(r.listed)) + '</td><td class="right num">' + (n2(r.discount) ? '−' + esc(money(r.discount)) : '–') + '</td><td class="right num">' + esc(money(r.paid)) + '</td></tr>').join('') + '</tbody></table>' : '') +
+        (p.helper.length ? '<table class="pr-table"><thead><tr><th>Token-Station</th><th class="right">Bezahlte Besuche</th><th class="right">Soll</th></tr></thead><tbody>' +
+          p.helper.map((r) => '<tr><td>' + esc(r.station) + '</td><td class="right num">' + r.count + '</td><td class="right num">' + esc(money(r.paid)) + '</td></tr>').join('') + '</tbody></table>' : '') +
+        '<div class="kasse-sum"><span>Soll gesamt: <b>' + esc(money(sum)) + '</b></span>' +
+        '<span class="noprint">Gezählt: <input class="kasse-in" data-soll="' + sum + '" data-i="' + i + '" inputmode="decimal" placeholder="0,00" style="width:90px"> <b class="kasse-diff" id="d' + i + '"></b></span>' +
+        '<span class="printonly">Gezählt: ________ € &nbsp; Unterschrift: ______________</span></div></section>';
+    }).join('') || '<p class="muted">Noch keine Verkäufe.</p>';
+    h += '<div class="kasse-sum kasse-total"><span>Tickets: <b>' + esc(money(gt)) + '</b></span><span>Token-Stationen: <b>' + esc(money(gs)) + '</b></span><span>Gesamt: <b>' + esc(money(grand)) + '</b> (' + ticketsTotal + ' Tickets)</span></div>';
+    $('sheet').innerHTML = h;
+  }
+
+  $('sheet').addEventListener('input', (e) => {
+    const inp = e.target.closest('.kasse-in');
+    if (!inp) return;
+    $('d' + inp.dataset.i).textContent = diffText(Number(inp.dataset.soll), inp.value.replace(',', '.'));
+  });
+
+  async function load() {
+    cur = events.find((x) => x.id === $('eventSel').value) || null;
+    if (!cur) return;
+    const r = await sb.rpc('cash_summary', { p_event_id: cur.id });
+    if (r.error) return SV.fail(r.error);
+    data = r.data; render();
+  }
+
+  $('csvBtn').addEventListener('click', () => {
+    if (!data) return;
+    const rows = [['Verkäufer', 'Art', 'Ticketart/Station', 'Anzahl', 'Listenpreis', 'Rabatt', 'Soll']];
+    data.tickets.forEach((r) => rows.push([r.seller, 'Ticket', r.type, r.count, r.listed, r.discount, r.paid]));
+    data.stations.forEach((r) => rows.push([r.helper, 'Token-Station', r.station, r.count, '', '', r.paid]));
+    SV.downloadCsv('kasse-' + String(cur.name).replace(/[^\wäöüÄÖÜß-]+/g, '_') + '.csv', rows);
+  });
+  $('printBtn').addEventListener('click', () => window.print());
+
+  try {
+    events = await SV.loadEvents();
+    $('empty').hidden = events.length > 0;
+    $('eventPart').hidden = events.length === 0;
+    if (events.length) { SV.fillEventSelect($('eventSel'), events); $('eventSel').addEventListener('change', load); await load(); }
+  } catch (e) { SV.fail(e); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<title>Bereit für den Abend – SVEvents</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="content" hidden>
+  <div class="page-head">
+    <div>
+      <h1>Bereit für den Abend?</h1>
+      <p class="muted">Ein Blick vor dem Event: Fehlt noch etwas Wichtiges? Rot muss behoben werden, Gelb solltest du dir ansehen. Weiter unten kannst du mit Test-Tickets einen Probelauf machen.</p>
+    </div>
+    <div class="actions"><button class="btn secondary" type="button" id="reload">Neu prüfen</button></div>
+  </div>
+  <div id="empty" class="empty" hidden><b>Noch kein Event</b>Lege unter „Events“ das erste Event an.</div>
+  <div id="eventPart" hidden>
+    <div class="toolbar"><div class="field"><label for="eventSel">Event</label><select id="eventSel"></select></div></div>
+    <div id="summary" style="margin:6px 0 14px"></div>
+    <div class="tablewrap"><table class="data"><tbody id="checks"></tbody></table></div>
+
+    <section class="section" style="margin-top:28px">
+      <div class="section-head"><h2>Probelauf</h2></div>
+      <p class="muted">Erzeugt Test-Tickets („TEST 01“, Klasse „Probe“), mit denen Helfer das Scannen üben können. Die QR-Codes findest du in der <a href="gaeste.html">Gästeliste</a>. Test-Tickets zählen nicht in der Kasse. Mit „Probelauf beenden“ werden sie samt ihrer Scans gelöscht.</p>
+      <div class="toolbar">
+        <div class="field"><label for="pType">Ticketart</label><select id="pType"></select></div>
+        <div class="field"><label for="pCount">Anzahl</label><input id="pCount" type="number" min="1" max="50" value="5" style="width:90px"></div>
+        <div class="field"><label>&nbsp;</label><button class="btn" type="button" id="pMake">Test-Tickets erzeugen</button></div>
+        <div class="field"><label>&nbsp;</label><button class="btn secondary" type="button" id="pEnd">Probelauf beenden</button></div>
+      </div>
+      <p class="hint">Nach dem Probelauf noch das <a href="protokoll.html">Scan-Protokoll</a> prüfen. Übrig gebliebene Scans von echten Tickets kannst du dort zurücksetzen.</p>
+    </section>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  const ctx = await SV.start({ page: 'bereit', roles: ['admin'] });
+  if (!ctx) return;
+  const sb = ctx.sb;
+  const { $, esc } = SV;
+  let events = [], cur = null;
+  const LV = { ok: ['ok', 'In Ordnung'], warn: ['warn', 'Ansehen'], bad: ['bad', 'Beheben'] };
+
+  async function load() {
+    cur = events.find((x) => x.id === $('eventSel').value) || null;
+    if (!cur) return;
+    const [r, t] = await Promise.all([sb.rpc('event_readiness', { p_event_id: cur.id }), sb.from('ticket_types').select('id, name').eq('event_id', cur.id).order('created_at')]);
+    if (r.error) return SV.fail(r.error);
+    if (t.error) return SV.fail(t.error);
+    $('pType').innerHTML = t.data.map((x) => '<option value="' + x.id + '">' + esc(x.name) + '</option>').join('');
+    const bad = r.data.filter((c) => c.level === 'bad').length, warn = r.data.filter((c) => c.level === 'warn').length;
+    $('summary').innerHTML = bad ? '<span class="badge bad">' + bad + ' Punkt(e) beheben</span> ' + (warn ? '<span class="badge warn">' + warn + ' ansehen</span>' : '')
+      : warn ? '<span class="badge warn">' + warn + ' Punkt(e) ansehen</span>' : '<span class="badge ok">Alles bereit</span>';
+    const order = { bad: 0, warn: 1, ok: 2 };
+    $('checks').innerHTML = r.data.slice().sort((a, b) => order[a.level] - order[b.level]).map((c) =>
+      '<tr><td style="width:110px"><span class="badge ' + LV[c.level][0] + '">' + LV[c.level][1] + '</span></td><td><b>' + esc(c.title) + '</b><div class="muted small">' + esc(c.detail) + '</div></td></tr>').join('');
+  }
+
+  $('pMake').addEventListener('click', () => SV.busy($('pMake'), async () => {
+    const n = parseInt($('pCount').value, 10);
+    const r = await sb.rpc('probe_create', { p_event_id: cur.id, p_type_id: $('pType').value, p_count: n });
+    if (r.error) return SV.fail(r.error);
+    SV.toast(r.data + ' Test-Ticket(s) erzeugt');
+    await load();
+  }));
+  $('pEnd').addEventListener('click', async () => {
+    const ok = await SV.confirmBox('Alle Test-Tickets dieses Events werden samt ihrer Scans gelöscht. Echte Tickets bleiben unberührt.', { title: 'Probelauf beenden?', ok: 'Beenden', danger: true });
+    if (!ok) return;
+    await SV.busy($('pEnd'), async () => {
+      const r = await sb.rpc('probe_end', { p_event_id: cur.id });
+      if (r.error) return SV.fail(r.error);
+      SV.toast(r.data + ' Test-Ticket(s) gelöscht');
+      await load();
+    });
+  });
+  $('reload').addEventListener('click', load);
+
+  try {
+    events = await SV.loadEvents();
+    $('empty').hidden = events.length > 0;
+    $('eventPart').hidden = events.length === 0;
+    if (events.length) { SV.fillEventSelect($('eventSel'), events); $('eventSel').addEventListener('change', load); await load(); }
+  } catch (e) { SV.fail(e); }
+})();
+</script>
+</body>
+</html>

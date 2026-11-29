@@ -44,6 +44,7 @@
     <label class="check"><input type="checkbox" id="pReports"> Neue Meldung einer Station</label>
     <label class="check"><input type="checkbox" id="pRejects"> Abgelehnter Scan (ungültig, schon drin, storniert …)</label>
     <label class="check"><input type="checkbox" id="pCancels"> Ticket storniert</label>
+    <label class="check"><input type="checkbox" id="pAlerts"> Warnungen (Haus fast voll, mögliches Doppel-Ticket)</label>
     <p class="hint">Wenn du selbst etwas auslöst (z. B. selbst ein Ticket stornierst), bekommst du dafür keine Nachricht.</p>
   </div>
 
@@ -117,7 +118,7 @@
     const on = !!mySub && Notification.permission === 'granted';
     $('onBtn').hidden = on; $('testBtn').hidden = !on; $('offBtn').hidden = !on; $('prefPanel').hidden = !on;
     if (on) {
-      $('pReports').checked = mySub.on_reports; $('pRejects').checked = mySub.on_rejects; $('pCancels').checked = mySub.on_cancels;
+      $('pReports').checked = mySub.on_reports; $('pRejects').checked = mySub.on_rejects; $('pCancels').checked = mySub.on_cancels; $('pAlerts').checked = mySub.on_alerts !== false;
       setState('on', 'Auf diesem Gerät aktiv', 'Du bekommst Nachrichten, auch wenn die App geschlossen ist.');
     }
   }
@@ -184,7 +185,7 @@
     await refresh();
   });
 
-  [['pReports', 'on_reports'], ['pRejects', 'on_rejects'], ['pCancels', 'on_cancels']].forEach(([id, col]) => {
+  [['pReports', 'on_reports'], ['pRejects', 'on_rejects'], ['pCancels', 'on_cancels'], ['pAlerts', 'on_alerts']].forEach(([id, col]) => {
     $(id).addEventListener('change', async () => {
       if (!mySub) return;
       const r = await sb.from('push_subscriptions').update({ [col]: $(id).checked }).eq('id', mySub.id);
