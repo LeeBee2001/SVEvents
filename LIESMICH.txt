@@ -225,3 +225,6 @@ SVEvents – Webseite
      (in den Benachrichtigungen muss „Warnungen“ an sein). Bewertungen lösen keinen Push aus.
    - Sicherheit: geheimer Link-Schlüssel pro Aktion, höchstens 40 Meldungen pro Gerät, Text maximal 300 Zeichen.
    Einrichten: 28_aushang.sql im SQL-Editor ausführen, Website hochladen. Keine Edge Function nötig.
+   Ergänzung zu 27 (29_aushang_klassen.sql): Im Tab „Aushang“ gibt es pro Klasse den Haken „Melden und Bewerten erlaubt“.
+   Aus: Die Klassenseite zeigt weiter die Liste, aber ohne Knöpfe, und die Datenbank nimmt keine Meldungen mehr an.
+   Einrichten: 29 nach 28 im SQL-Editor ausführen, Website hochladen.

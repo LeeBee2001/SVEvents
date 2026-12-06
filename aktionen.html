@@ -368,7 +368,7 @@
 
 
   // ---------- Aushang und Meldungen (Admin) ----------
-  let feedback = [];
+  let feedback = [], classOff = new Set();
   const boardUrl = (k) => location.origin + location.pathname.replace(/[^/]*$/, '') + 'nachricht.html?t=' + encodeURIComponent(campaign.board_token) + '&k=' + encodeURIComponent(k);
 
   function renderBoard() {
@@ -382,7 +382,7 @@
     cl.forEach((c) => {
       if (only && c[0] !== only) return;
       const list = orders.filter((o) => o.recipient_class.toLowerCase() === c[0]).sort((a, b) => natural(a.recipient_name, b.recipient_name));
-      html += '<section class="board-sheet"><div class="board-head"><div><h2>' + esc(campaign.name) + '</h2><div class="board-class">Klasse ' + esc(c[1]) + '</div>' +
+      html += '<section class="board-sheet"><label class="check noprint"><input type="checkbox" data-fbon="' + esc(c[0]) + '"' + (classOff.has(c[0]) ? '' : ' checked') + '> Melden und Bewerten für Klasse ' + esc(c[1]) + ' erlaubt</label><div class="board-head"><div><h2>' + esc(campaign.name) + '</h2><div class="board-class">Klasse ' + esc(c[1]) + '</div>' +
         '<p class="board-hint">Hier steht, von wem du etwas bekommen hast. Nicht angekommen oder Lob? Mit dem QR-Code melden oder bewerten.</p></div>' +
         '<div class="board-qr" data-qr="' + esc(boardUrl(c[0])) + '"></div></div>' +
         '<table class="data"><thead><tr><th>Empfänger</th><th>Von</th><th>Botschaft</th></tr></thead><tbody>' +
@@ -393,6 +393,14 @@
     SV.$$('#boardSheets [data-qr]').forEach((el) => SV.renderQR(el, el.dataset.qr, 120));
   }
   $('bSel').addEventListener('input', renderBoard);
+  $('boardSheets').addEventListener('change', async (e) => {
+    const k = e.target.dataset && e.target.dataset.fbon; if (!k) return;
+    const on = e.target.checked;
+    const r = await sb.from('campaign_class_settings').upsert({ campaign_id: campaign.id, class_key: k, feedback_on: on });
+    if (r.error) { e.target.checked = !on; return SV.fail(r.error); }
+    if (on) classOff.delete(k); else classOff.add(k);
+    SV.toast(on ? 'Melden und Bewerten ist an' : 'Melden und Bewerten ist aus');
+  });
   $('boardPrint').addEventListener('click', () => window.print());
   $('boardOn').addEventListener('change', async () => {
     const on = $('boardOn').checked;
@@ -403,6 +411,8 @@
   });
 
   async function loadFeedback() {
+    const cs = await sb.from('campaign_class_settings').select('class_key, feedback_on').eq('campaign_id', campaign.id);
+    if (!cs.error) { classOff = new Set(cs.data.filter((x) => !x.feedback_on).map((x) => x.class_key)); renderBoard(); }
     const r = await sb.from('campaign_feedback').select('*, campaign_orders(recipient_name, recipient_class, sender_name)')
       .eq('campaign_id', campaign.id).order('created_at', { ascending: false });
     if (r.error) return SV.fail(r.error);

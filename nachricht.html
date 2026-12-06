@@ -61,7 +61,7 @@
     }
     return k;
   }
-  let sb, items = [], mode = '', cur = null, stars = 0;
+  let sb, fbOn = true, items = [], mode = '', cur = null, stars = 0;
   const err = (t) => { $('list').innerHTML = '<p class="err">' + esc(t) + '</p>'; };
 
   function render() {
@@ -70,7 +70,7 @@
     $('list').innerHTML = l.length ? l.map((o) =>
       '<div class="card"><b>' + esc(o.recipient) + '</b><div class="muted">Von: ' + esc(o.sender || 'ohne Absender') + '</div>' +
       (o.message ? '<div class="msg">' + esc(o.message) + '</div>' : '') +
-      '<div class="row">' +
+      (fbOn ? '<div class="row">' : '<div hidden>') +
       (o.missing ? '<span class="muted">✓ Als nicht angekommen gemeldet</span>' : '<button class="b" data-m="' + o.id + '">Nicht angekommen</button>') +
       '<button class="b" data-r="' + o.id + '">' + (o.stars ? 'Bewertet: ' + '★'.repeat(o.stars) : 'Bewerten') + '</button></div></div>').join('')
       : '<p class="muted">Nichts gefunden.</p>';
@@ -113,7 +113,9 @@
     $('title').textContent = i.data.name; $('cls').textContent = K; document.title = i.data.name + ' – Klasse ' + K;
     const r = await sb.rpc('board_orders', { p_token: T, p_class: K, p_device: dev() });
     if (r.error) return err('Konnte nicht geladen werden.');
-    items = r.data; $('intro').hidden = false; $('q').hidden = !items.length; render();
+    const d = Array.isArray(r.data) ? { feedback: true, items: r.data } : r.data;
+    items = d.items; fbOn = d.feedback !== false; if (!fbOn) $('intro').textContent = 'Hier siehst du, wer etwas an deine Klasse geschickt hat.';
+    $('intro').hidden = false; $('q').hidden = !items.length; render();
   })();
 })();
 </script>
