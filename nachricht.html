@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1f3fbf">
+<title>Nachrichten – SVEvents</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root { --c1: #1f3fbf; --bg: #f2f3f5; --card: #fff; --ink: #15171c; --muted: #5b6270; --line: #dcdfe5; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0f1115; --card: #1a1d24; --ink: #f1f2f5; --muted: #9aa1ae; --line: #2c313b; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: -apple-system, system-ui, "Segoe UI", Roboto, Arial, sans-serif; }
+  .top { background: var(--c1); color: #fff; padding: calc(18px + env(safe-area-inset-top)) 16px 20px; }
+  .top .in, .wrap { max-width: 600px; margin: 0 auto; }
+  .top small { opacity: .85; font-size: 14px; } .top h1 { margin: 2px 0 0; font-size: 24px; overflow-wrap: anywhere; }
+  .wrap { padding: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
+  .card b { font-size: 17px; overflow-wrap: anywhere; } .muted { color: var(--muted); font-size: 14px; }
+  .msg { margin: 8px 0; padding: 8px 10px; background: var(--bg); border-radius: 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  input[type=search], textarea { width: 100%; font: inherit; font-size: 17px; padding: 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); margin-bottom: 12px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  button.b { font: inherit; font-weight: 600; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+  button.b.main { background: var(--c1); border-color: var(--c1); color: #fff; }
+  button.b:disabled { opacity: .55; }
+  .stars button { font-size: 34px; background: none; border: 0; padding: 2px; color: var(--line); cursor: pointer; } .stars button.on { color: #f5a524; }
+  dialog { border: 0; border-radius: 18px; padding: 18px; width: min(92vw, 420px); background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgba(0,0,0,.5); }
+  .err { color: #c0392b; }
+</style>
+</head>
+<body>
+<div class="top"><div class="in"><small>Klasse <span id="cls"></span></small><h1 id="title">Nachrichten</h1></div></div>
+<div class="wrap">
+  <p class="muted" id="intro" hidden>Hier siehst du, wer etwas an deine Klasse geschickt hat. Ist etwas nicht angekommen, kannst du es melden. Du kannst auch eine Bewertung abgeben.</p>
+  <input type="search" id="q" placeholder="Name suchen (nur in dieser Klasse)" hidden>
+  <div id="list"><p class="muted">Lädt …</p></div>
+</div>
+<dialog id="dlg">
+  <h2 id="dTitle" style="margin:0 0 4px;font-size:20px"></h2>
+  <p class="muted" id="dFor" style="margin:0 0 10px"></p>
+  <div class="stars" id="dStars" hidden></div>
+  <textarea id="dText" rows="3" maxlength="300" placeholder="Text (optional)"></textarea>
+  <div class="row"><button class="b main" id="dSend" type="button">Senden</button><button class="b" id="dCancel" type="button">Abbrechen</button></div>
+</dialog>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const qs = new URLSearchParams(location.search);
+  const T = (qs.get('t') || '').trim(), K = (qs.get('k') || '').trim();
+  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  function dev() {
+    let k = store.get('sv_dev');
+    if (!k || k.length < 16) {
+      const a = new Uint8Array(16); (window.crypto || {}).getRandomValues ? crypto.getRandomValues(a) : a.forEach((_, i) => { a[i] = Math.floor(Math.random() * 256); });
+      k = Array.from(a).map((v) => v.toString(16).padStart(2, '0')).join(''); store.set('sv_dev', k);
+    }
+    return k;
+  }
+  let sb, items = [], mode = '', cur = null, stars = 0;
+  const err = (t) => { $('list').innerHTML = '<p class="err">' + esc(t) + '</p>'; };
+
+  function render() {
+    const f = $('q').value.trim().toLowerCase();
+    const l = items.filter((o) => !f || String(o.recipient).toLowerCase().includes(f));
+    $('list').innerHTML = l.length ? l.map((o) =>
+      '<div class="card"><b>' + esc(o.recipient) + '</b><div class="muted">Von: ' + esc(o.sender || 'ohne Absender') + '</div>' +
+      (o.message ? '<div class="msg">' + esc(o.message) + '</div>' : '') +
+      '<div class="row">' +
+      (o.missing ? '<span class="muted">✓ Als nicht angekommen gemeldet</span>' : '<button class="b" data-m="' + o.id + '">Nicht angekommen</button>') +
+      '<button class="b" data-r="' + o.id + '">' + (o.stars ? 'Bewertet: ' + '★'.repeat(o.stars) : 'Bewerten') + '</button></div></div>').join('')
+      : '<p class="muted">Nichts gefunden.</p>';
+  }
+  function open(kind, id) {
+    mode = kind; cur = items.find((o) => o.id === id); stars = 0;
+    $('dTitle').textContent = kind === 'missing' ? 'Nicht angekommen?' : 'Bewertung';
+    $('dFor').textContent = 'Für: ' + cur.recipient;
+    $('dText').value = ''; $('dText').placeholder = kind === 'missing' ? 'Was ist passiert? (optional)' : 'Wie war es? (optional)';
+    $('dStars').hidden = kind !== 'rating'; drawStars();
+    $('dlg').showModal();
+  }
+  function drawStars() {
+    $('dStars').innerHTML = [1, 2, 3, 4, 5].map((n) => '<button type="button" data-s="' + n + '" class="' + (n <= stars ? 'on' : '') + '" aria-label="' + n + ' Sterne">★</button>').join('');
+  }
+  $('dStars').addEventListener('click', (e) => { const n = e.target.dataset && e.target.dataset.s; if (n) { stars = +n; drawStars(); } });
+  $('dCancel').addEventListener('click', () => $('dlg').close());
+  $('dSend').addEventListener('click', async () => {
+    if (mode === 'rating' && !stars) return alert('Bitte Sterne wählen.');
+    $('dSend').disabled = true;
+    const r = await sb.rpc('board_report', { p_token: T, p_order: cur.id, p_device: dev(), p_kind: mode, p_stars: mode === 'rating' ? stars : null, p_comment: $('dText').value });
+    $('dSend').disabled = false;
+    if (r.error) return alert(r.error.message || 'Das hat nicht geklappt.');
+    if (mode === 'missing') cur.missing = true; else cur.stars = stars;
+    $('dlg').close(); render();
+    alert('Danke, deine Meldung ist angekommen.');
+  });
+  $('list').addEventListener('click', (e) => {
+    const m = e.target.dataset && e.target.dataset.m, r = e.target.dataset && e.target.dataset.r;
+    if (m) open('missing', m); if (r) open('rating', r);
+  });
+  $('q').addEventListener('input', render);
+
+  (async function () {
+    if (!T || !K) return err('Dieser Link ist unvollständig. Bitte den QR-Code auf dem Aushang scannen.');
+    const cfg = window.SV_CONFIG || {};
+    sb = window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+    const i = await sb.rpc('board_info', { p_token: T });
+    if (i.error) return err('Diese Seite ist gerade nicht freigeschaltet.');
+    $('title').textContent = i.data.name; $('cls').textContent = K; document.title = i.data.name + ' – Klasse ' + K;
+    const r = await sb.rpc('board_orders', { p_token: T, p_class: K, p_device: dev() });
+    if (r.error) return err('Konnte nicht geladen werden.');
+    items = r.data; $('intro').hidden = false; $('q').hidden = !items.length; render();
+  })();
+})();
+</script>
+</body>
+</html>

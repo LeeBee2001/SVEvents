@@ -11,6 +11,13 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="theme.js"></script>
 <link rel="stylesheet" href="style.css">
+<style>
+  .board-sheet { border: 1px solid var(--line, #dcdfe5); border-radius: 12px; padding: 18px; margin-bottom: 20px; break-inside: auto; }
+  .board-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+  .board-head h2 { margin: 0; font-size: 22px; } .board-class { font-size: 30px; font-weight: 800; margin: 2px 0 6px; }
+  .board-hint { margin: 0; font-size: 14px; max-width: 420px; } .board-qr { flex: none; background: #fff; padding: 6px; border-radius: 6px; }
+  @media print { .board-sheet { border: 0; padding: 0; margin: 0; page-break-after: always; } .board-sheet:last-child { page-break-after: auto; } .board-sheet tr { break-inside: avoid; } }
+</style>
 </head>
 <body>
 <main id="content" hidden>
@@ -36,6 +43,8 @@
     <div class="tabs noprint" role="tablist">
       <button type="button" role="tab" data-tab="orders" aria-selected="true">Bestellungen</button>
       <button type="button" role="tab" data-tab="classes" aria-selected="false" id="classesTab" hidden>Klassenliste</button>
+      <button type="button" role="tab" data-tab="board" aria-selected="false" id="boardTab" hidden>Aushang</button>
+      <button type="button" role="tab" data-tab="fb" aria-selected="false" id="fbTab" hidden>Meldungen</button>
       <button type="button" role="tab" data-tab="manage" aria-selected="false" id="manageTab" hidden>Produkte und Einstellungen</button>
     </div>
 
@@ -89,6 +98,25 @@
     </div>
 
     <!-- Verwaltung (nur Admin) -->
+    <div id="tab-board" hidden>
+      <div class="toolbar noprint">
+        <label class="check"><input type="checkbox" id="boardOn"> Aushang-Seite ist online (QR-Codes funktionieren)</label>
+      </div>
+      <p class="small muted noprint">Pro Klasse ein Blatt mit allen Bestellungen (Empfänger, Absender, Grußtext) und einem QR-Code. Der QR-Code führt zu einer Seite, auf der nur diese Klasse zu sehen ist. Dort kann man „Nicht angekommen“ melden und bewerten. Wenn du den Haken entfernst, ist die Seite sofort wieder gesperrt.</p>
+      <div class="toolbar noprint">
+        <div class="field"><label for="bSel">Klasse</label><select id="bSel"></select></div>
+        <button class="btn secondary" type="button" id="boardPrint">Drucken</button>
+      </div>
+      <div id="boardSheets"></div>
+    </div>
+
+    <div id="tab-fb" hidden>
+      <div class="toolbar noprint">
+        <div class="field"><label for="fbStatus">Anzeigen</label><select id="fbStatus"><option value="open">Nur offene</option><option value="">Alle</option></select></div>
+      </div>
+      <div id="fbList"></div>
+    </div>
+
     <div id="tab-manage" hidden>
       <form id="campForm" class="panel" style="max-width:640px">
         <h2 style="margin-bottom:14px">Einstellungen</h2>
@@ -166,6 +194,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="app.js"></script>
 <script>
 (async function () {
@@ -214,6 +243,8 @@
     if (campaigns.some((c) => c.id === saved)) $('campSel').value = saved;
     $('manageTab').hidden = !isAdmin;
     $('classesTab').hidden = !isAdmin;
+    $('boardTab').hidden = !isAdmin;
+    $('fbTab').hidden = !isAdmin;
     document.querySelector('.tabs').hidden = !isAdmin;
     if (!isAdmin) { $('orderListTitle').textContent = 'Meine Bestellungen'; }
     await loadCampaign();
@@ -239,7 +270,7 @@
     const win = [campaign.sale_start ? 'ab ' + fmt(campaign.sale_start) : '', campaign.sale_end ? 'bis ' + fmt(campaign.sale_end) : ''].filter(Boolean).join(' ');
     $('campInfo').textContent = [(campaign.description || '').replace(/[.\s]+$/, ''), win ? 'Bestellungen ' + win : ''].filter(Boolean).join('. ');
     renderOrdersTab();
-    if (isAdmin) { renderClasses(); renderManage(); }
+    if (isAdmin) { renderClasses(); renderManage(); renderBoard(); loadFeedback(); }
   }
 
   function renderOrdersTab() {
@@ -335,10 +366,75 @@
       : '<p class="muted">Noch kein Produkt. Ohne Produkt kann nichts bestellt werden.</p>';
   }
 
+
+  // ---------- Aushang und Meldungen (Admin) ----------
+  let feedback = [];
+  const boardUrl = (k) => location.origin + location.pathname.replace(/[^/]*$/, '') + 'nachricht.html?t=' + encodeURIComponent(campaign.board_token) + '&k=' + encodeURIComponent(k);
+
+  function renderBoard() {
+    $('boardOn').checked = !!campaign.board_enabled;
+    const cl = classList();
+    const keep = $('bSel').value;
+    $('bSel').innerHTML = '<option value="">Alle Klassen</option>' + cl.map((c) => '<option value="' + esc(c[0]) + '">' + esc(c[1]) + '</option>').join('');
+    if (cl.some((c) => c[0] === keep)) $('bSel').value = keep;
+    const only = $('bSel').value;
+    let html = '';
+    cl.forEach((c) => {
+      if (only && c[0] !== only) return;
+      const list = orders.filter((o) => o.recipient_class.toLowerCase() === c[0]).sort((a, b) => natural(a.recipient_name, b.recipient_name));
+      html += '<section class="board-sheet"><div class="board-head"><div><h2>' + esc(campaign.name) + '</h2><div class="board-class">Klasse ' + esc(c[1]) + '</div>' +
+        '<p class="board-hint">Hier steht, von wem du etwas bekommen hast. Nicht angekommen oder Lob? Mit dem QR-Code melden oder bewerten.</p></div>' +
+        '<div class="board-qr" data-qr="' + esc(boardUrl(c[0])) + '"></div></div>' +
+        '<table class="data"><thead><tr><th>Empfänger</th><th>Von</th><th>Botschaft</th></tr></thead><tbody>' +
+        list.map((o) => '<tr><td>' + esc(o.recipient_name) + '</td><td>' + esc(o.sender_name || '–') + '</td><td class="order-msg">' + esc(o.message || '') + '</td></tr>').join('') +
+        '</tbody></table></section>';
+    });
+    $('boardSheets').innerHTML = html || '<div class="empty"><b>Keine Bestellungen</b></div>';
+    SV.$$('#boardSheets [data-qr]').forEach((el) => SV.renderQR(el, el.dataset.qr, 120));
+  }
+  $('bSel').addEventListener('input', renderBoard);
+  $('boardPrint').addEventListener('click', () => window.print());
+  $('boardOn').addEventListener('change', async () => {
+    const on = $('boardOn').checked;
+    const r = await sb.from('campaigns').update({ board_enabled: on }).eq('id', campaign.id);
+    if (r.error) { $('boardOn').checked = !on; return SV.fail(r.error); }
+    campaign.board_enabled = on;
+    SV.toast(on ? 'Aushang-Seite ist online' : 'Aushang-Seite ist gesperrt');
+  });
+
+  async function loadFeedback() {
+    const r = await sb.from('campaign_feedback').select('*, campaign_orders(recipient_name, recipient_class, sender_name)')
+      .eq('campaign_id', campaign.id).order('created_at', { ascending: false });
+    if (r.error) return SV.fail(r.error);
+    feedback = r.data;
+    renderFeedback();
+  }
+  function renderFeedback() {
+    const open = feedback.filter((f) => f.status === 'open').length;
+    $('fbTab').textContent = 'Meldungen' + (open ? ' (' + open + ')' : '');
+    const onlyOpen = $('fbStatus').value === 'open';
+    const list = feedback.filter((f) => !onlyOpen || f.status === 'open');
+    $('fbList').innerHTML = list.length
+      ? '<div class="tablewrap"><table class="data"><thead><tr><th>Art</th><th>Empfänger</th><th>Klasse</th><th>Absender</th><th>Text</th><th>Zeit</th><th>Erledigt</th></tr></thead><tbody>' +
+        list.map((f) => { const o = f.campaign_orders || {}; return '<tr><td>' +
+          (f.kind === 'missing' ? '<span class="badge warn">nicht angekommen</span>' : '<span class="badge ok">' + '★'.repeat(f.stars || 0) + '</span>') +
+          '</td><td>' + esc(o.recipient_name || '') + '</td><td>' + esc(o.recipient_class || '') + '</td><td>' + esc(o.sender_name || '') + '</td><td class="order-msg">' + esc(f.comment || '') +
+          '</td><td>' + esc(fmt(f.created_at)) + '</td><td><input type="checkbox" data-fb="' + f.id + '"' + (f.status === 'done' ? ' checked' : '') + ' aria-label="Erledigt"></td></tr>'; }).join('') + '</tbody></table></div>'
+      : '<div class="empty"><b>Keine Meldungen</b>Sobald jemand etwas meldet oder bewertet, erscheint es hier.</div>';
+  }
+  $('fbStatus').addEventListener('input', renderFeedback);
+  $('fbList').addEventListener('change', async (e) => {
+    const id = e.target.dataset && e.target.dataset.fb; if (!id) return;
+    const r = await sb.from('campaign_feedback').update({ status: e.target.checked ? 'done' : 'open' }).eq('id', id);
+    if (r.error) { e.target.checked = !e.target.checked; return SV.fail(r.error); }
+    feedback.find((f) => f.id === id).status = e.target.checked ? 'done' : 'open';
+    renderFeedback();
+  });
+
   // ---------- Tabs ----------
   function setTab(t) {
     SV.$$('.tabs [data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
-    ['orders', 'classes', 'manage'].forEach((n) => { $('tab-' + n).hidden = n !== t; });
+    ['orders', 'classes', 'board', 'fb', 'manage'].forEach((n) => { $('tab-' + n).hidden = n !== t; });
   }
   SV.$$('.tabs [data-tab]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('campSel').addEventListener('change', async () => { try { await loadCampaign(); } catch (e) { SV.fail(e); } });

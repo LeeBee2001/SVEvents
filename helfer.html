@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<title>Helfer – SVEvents</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="content" hidden>
+  <div class="page-head">
+    <div>
+      <h1>Helfer</h1>
+      <p class="muted">Jeder Helfer mit Zugang zum Event bekommt automatisch ein Helfer-Ticket. Hier siehst du, wer wann kam und ob er pünktlich zur Schicht war.</p>
+    </div>
+    <div class="actions"><a class="btn secondary" href="drucken.html">Tickets drucken</a><button class="btn secondary" type="button" id="csvBtn">Als CSV</button></div>
+  </div>
+  <div id="empty" class="empty" hidden><b>Noch kein Event</b>Lege unter „Events“ das erste Event an.</div>
+  <div id="eventPart" hidden>
+    <div class="toolbar"><div class="field"><label for="eventSel">Event</label><select id="eventSel"></select></div></div>
+    <section class="section">
+      <label class="check"><input type="checkbox" id="gate"> Helfer erst nach dem Einchecken freischalten</label>
+      <p class="hint">Aus: Helfer können sich anmelden und sofort arbeiten. An: Sie sehen das Event erst, nachdem sie am Eingang mindestens einmal eingecheckt wurden. Admins sind davon nicht betroffen.</p>
+    </section>
+    <div id="summary" style="margin:6px 0 14px"></div>
+    <div class="tablewrap"><table class="data"><thead><tr><th>Name</th><th>Ticket</th><th>Schicht ab</th><th>Kommen</th><th>Gehen</th><th>Pünktlich</th><th>Stationen</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </div>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  const ctx = await SV.start({ page: 'helfer', roles: ['admin'] });
+  if (!ctx) return;
+  const sb = ctx.sb;
+  const { $, esc, fmt, fmtTime } = SV;
+  let events = [], cur = null, list = [];
+
+  function status(h) {
+    if (h.punkt === 'pünktlich') return ['ok', 'pünktlich'];
+    if (h.punkt === 'zu spät') return ['warn', 'zu spät +' + (h.late_min || 0) + ' min'];
+    if (h.punkt === 'nicht da') return ['bad', 'nicht da'];
+    return ['', 'keine Schicht'];
+  }
+
+  function render() {
+    const n = list.length;
+    const here = list.filter((h) => h.status === 'inside').length;
+    const late = list.filter((h) => h.punkt === 'zu spät').length;
+    const none = list.filter((h) => h.punkt === 'nicht da').length;
+    $('summary').innerHTML = n ? (n + ' Helfer · <span class="badge ok">' + here + ' drin</span> ' +
+      (late ? '<span class="badge warn">' + late + ' zu spät</span> ' : '') + (none ? '<span class="badge bad">' + none + ' nicht da</span>' : ''))
+      : '<span class="muted">Noch keine Helfer eingeteilt. Wer dem Event zugewiesen wird, bekommt hier automatisch ein Ticket.</span>';
+    $('rows').innerHTML = list.map((h) => {
+      const [cls, txt] = status(h);
+      const st = (h.stations || []).map((s) => esc(fmtTime(s.at)) + ' ' + esc(s.station) + (s.kind === 'paid' ? ' (bezahlt)' : '')).join('<br>');
+      return '<tr><td><b>' + esc(h.name) + '</b></td>' +
+        '<td>' + (h.status === 'inside' ? 'drin' : 'draußen') + '</td>' +
+        '<td class="nowrap">' + esc(h.shift_start ? fmt(h.shift_start) : '–') + '</td>' +
+        '<td class="nowrap">' + esc(h.first_in ? fmt(h.first_in) : '–') + '</td>' +
+        '<td class="nowrap">' + esc(h.last_out ? fmt(h.last_out) : '–') + '</td>' +
+        '<td>' + (cls ? '<span class="badge ' + cls + '">' + esc(txt) + '</span>' : esc(txt)) + '</td>' +
+        '<td class="small">' + (st || '–') + '</td></tr>';
+    }).join('') || '<tr><td colspan="7" class="muted">Keine Helfer.</td></tr>';
+  }
+
+  async function load() {
+    cur = events.find((x) => x.id === $('eventSel').value) || null;
+    if (!cur) return;
+    $('gate').checked = !!cur.helper_gate;
+    const r = await sb.rpc('helper_timeline', { p_event: cur.id });
+    if (r.error) return SV.fail(r.error);
+    list = r.data || [];
+    render();
+  }
+
+  $('gate').addEventListener('change', async () => {
+    if (!cur) return;
+    const on = $('gate').checked;
+    const r = await sb.from('events').update({ helper_gate: on }).eq('id', cur.id);
+    if (r.error) { $('gate').checked = !on; return SV.fail(r.error); }
+    cur.helper_gate = on;
+    SV.toast(on ? 'Helfer werden erst nach dem Einchecken freigeschaltet' : 'Helfer sind sofort freigeschaltet');
+  });
+
+  $('csvBtn').addEventListener('click', () => {
+    if (!cur) return;
+    const rows = [['Name', 'Ticket', 'Schicht ab', 'Erstes Kommen', 'Letztes Gehen', 'Pünktlich', 'Stationen']];
+    list.forEach((h) => rows.push([h.name, h.status, h.shift_start || '', h.first_in || '', h.last_out || '', h.punkt,
+      (h.stations || []).map((s) => fmtTime(s.at) + ' ' + s.station + (s.kind === 'paid' ? ' (bezahlt)' : '')).join('; ')]));
+    SV.downloadCsv('helfer-' + String(cur.name).replace(/[^\wäöüÄÖÜß-]+/g, '_') + '.csv', rows);
+  });
+
+  try {
+    events = await SV.loadEvents();
+    $('empty').hidden = events.length > 0;
+    $('eventPart').hidden = events.length === 0;
+    if (events.length) { SV.fillEventSelect($('eventSel'), events); $('eventSel').addEventListener('change', load); await load(); }
+  } catch (e) { SV.fail(e); }
+})();
+</script>
+</body>
+</html>
