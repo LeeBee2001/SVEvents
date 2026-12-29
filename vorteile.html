@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<title>Meine Vorteile – SVEvents</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+<style>
+  .perk { border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; background: var(--surface); }
+  .perk h3 { margin: 0 0 4px; font-size: 18px; }
+  .perk img { max-width: 100%; border-radius: 10px; margin: 10px 0; }
+  .perk .code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 28px; font-weight: 800; letter-spacing: .04em; margin: 8px 0; }
+  .perk .row { display: flex; gap: 8px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+<main id="content" hidden>
+  <div class="page-head">
+    <div><h1>Meine Vorteile</h1><p class="muted">Dein Dankeschön für die Mithilfe: Gratis-Ticket und/oder Gutschein-Code.</p></div>
+  </div>
+  <div id="empty" class="empty" hidden><b>Keine Vorteile</b>Aktuell gibt es hier nichts für dich.</div>
+  <section id="giftSec" hidden><div class="section-head"><h2>Mein Ticket</h2></div><div id="gifts"></div></section>
+  <section id="codeSec" hidden><div class="section-head"><h2>Mein Gutschein</h2></div><div id="codes"></div></section>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  const ctx = await SV.start({ page: 'vorteile', need: 'perks' });
+  if (!ctx) return;
+  const sb = ctx.sb;
+  const { $, esc, money, fmt } = SV;
+  const r = await sb.rpc('my_perks');
+  if (r.error) return SV.fail(r.error);
+  const d = r.data || { gifts: [], codes: [] };
+  $('empty').hidden = d.gifts.length + d.codes.length > 0;
+
+  const tickets = [];
+  $('giftSec').hidden = !d.gifts.length;
+  $('gifts').innerHTML = d.gifts.map((g, i) => {
+    const th = SV.themeOf(g.event, null);
+    const t = { event: g.event.name, name: g.name, klass: g.klass, type: g.type, token: g.token, theme: th };
+    tickets.push(t);
+    return '<div class="perk"><h3>' + esc(g.event.name) + '</h3><div class="muted small">' + esc(g.type) + (g.event.starts ? ' · ' + esc(fmt(g.event.starts)) : '') + '</div>' +
+      '<img id="tImg' + i + '" alt="Ticket mit QR-Code"><div class="row"><button class="btn" type="button" data-save="' + i + '">Ticket speichern</button></div>' +
+      '<p class="muted small">Am Eingang den QR-Code zeigen (am besten das gespeicherte Bild oder diesen Bildschirm).</p></div>';
+  }).join('');
+  tickets.forEach((t, i) => {
+    const draw = (th) => { try { $('tImg' + i).src = SV.ticketPng(Object.assign({}, t, { theme: th })).toDataURL('image/png'); } catch (e) { /* Bild optional */ } };
+    draw(t.theme);
+    const lg = d.gifts[i].event.logo_url;
+    if (lg) SV.loadLogo(lg).then((im) => { if (im) { t.theme = SV.themeOf(d.gifts[i].event, im); draw(t.theme); } });
+  });
+  $('gifts').addEventListener('click', (e) => { const b = e.target.closest('[data-save]'); if (b) SV.saveTicketPng(tickets[+b.dataset.save]); });
+
+  const what = (c) => c.kind === 'free' ? 'Das Ticket ist kostenlos.' : c.kind === 'price' ? 'Das Ticket kostet mit dem Code nur ' + money(c.value) + '.'
+    : c.kind === 'percent' ? String(Number(c.value)).replace('.', ',') + ' % Nachlass auf das Ticket.' : money(c.value) + ' Nachlass auf das Ticket.';
+  $('codeSec').hidden = !d.codes.length;
+  $('codes').innerHTML = d.codes.map((c, i) => '<div class="perk"><h3>' + esc(c.event) + '</h3><div class="muted small">' + esc(what(c)) + (c.types ? ' Gilt für: ' + esc(c.types) + '.' : '') + '</div>' +
+    '<div class="code">' + esc(c.code) + '</div>' +
+    (c.used ? '<span class="badge warn">schon eingelöst</span>' : !c.active ? '<span class="badge warn">nicht mehr gültig</span>' : '<span class="badge ok">noch einlösbar (einmal)</span>') +
+    '<p class="muted small">So geht’s: Beim Ticketkauf im Vorverkauf diesen Code nennen. Er gilt nur einmal.</p>' +
+    '<div class="row"><button class="btn secondary" type="button" data-copy="' + i + '">Code kopieren</button></div></div>').join('');
+  $('codes').addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { SV.copyText(d.codes[+b.dataset.copy].code); SV.toast('Code kopiert'); } });
+})();
+</script>
+</body>
+</html>

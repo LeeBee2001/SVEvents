@@ -38,7 +38,7 @@
         <div class="hint">Buchstaben, Zahlen, Bindestrich. Groß-/Kleinschreibung ist egal.</div></div>
       <div class="grid-2">
         <div class="field"><label for="cdKind">Art</label>
-          <select id="cdKind"><option value="percent">Prozent</option><option value="amount">Fester Betrag (€)</option><option value="free">Gratis-Ticket</option></select></div>
+          <select id="cdKind"><option value="percent">Prozent</option><option value="amount">Fester Betrag (€)</option><option value="price">Endpreis (€)</option><option value="free">Gratis-Ticket</option></select></div>
         <div class="field" id="cdValWrap"><label for="cdVal" id="cdValLbl">Prozent</label><input id="cdVal" type="text" inputmode="decimal" placeholder="z. B. 20 oder 1,50"></div>
       </div>
       <div class="field"><span class="label">Gilt für</span>
@@ -67,7 +67,7 @@
   const { esc, money, fmt, $ } = SV;
   let events = [], cur = null, codes = [], types = [], uses = {}, editing = null;
 
-  const kindText = (c) => c.kind === 'free' ? 'Gratis' : c.kind === 'percent' ? String(Number(c.value)).replace('.', ',') + ' %' : money(c.value);
+  const kindText = (c) => c.kind === 'free' ? 'Gratis' : c.kind === 'price' ? 'Endpreis ' + money(c.value) : c.kind === 'percent' ? String(Number(c.value)).replace('.', ',') + ' %' : money(c.value);
 
   async function load() {
     const ev = cur;
@@ -139,7 +139,7 @@
   function syncKind() {
     const k = $('cdKind').value;
     $('cdValWrap').hidden = k === 'free';
-    $('cdValLbl').textContent = k === 'percent' ? 'Prozent (1–100)' : 'Betrag in €';
+    $('cdValLbl').textContent = k === 'percent' ? 'Prozent (1–100)' : k === 'price' ? 'Endpreis in €' : 'Betrag in €';
   }
   $('cdKind').addEventListener('change', syncKind);
   $('cdAll').addEventListener('change', () => { $('cdTypes').hidden = $('cdAll').checked; });

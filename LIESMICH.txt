@@ -228,3 +228,15 @@ SVEvents – Webseite
    Ergänzung zu 27 (29_aushang_klassen.sql): Im Tab „Aushang“ gibt es pro Klasse den Haken „Melden und Bewerten erlaubt“.
    Aus: Die Klassenseite zeigt weiter die Liste, aber ohne Knöpfe, und die Datenbank nimmt keine Meldungen mehr an.
    Einrichten: 29 nach 28 im SQL-Editor ausführen, Website hochladen.
+
+28. Vorteile für Mitarbeiter: Gratis-Ticket und Einmal-Gutschein (30_vorteile.sql, Seite „Meine Vorteile“).
+   - Rechte-Vorlagen (Mehrere Benutzer) haben neue Felder: „Gratis-Ticket der Ticketart …“ und „Einmal-Gutschein“
+     (Endpreis, Prozent, fester Betrag oder gratis; optional nur für eine Ticketart).
+   - Beim Anlegen im Sammel-Tool entstehen mit dem gewählten Event automatisch das Ticket (nur Admin-Ticketart, 0 €, zählt zum Limit)
+     und/oder ein zufälliger Code (MA-XXXXXX, genau einmal einlösbar). Die Zugangskarte und der Kopiertext nennen den Vorteil.
+   - Nachträglich: Benutzer -> Person bearbeiten -> „Vorteil vergeben“ (Vorlage und Event wählen). Es wird nichts doppelt vergeben.
+     Hat die Person für das Event schon ein Helfer-Ticket (Event-Zugang), gibt es kein zusätzliches Gratis-Ticket.
+   - Mitarbeiter sehen unter „Meine Vorteile“ ihr Ticket (zum Speichern als Bild) und ihren Code mit Status (einlösbar/eingelöst).
+     Den Code nennen sie beim Ticketkauf im Vorverkauf; er läuft über die normalen Rabattcodes (Seite Rabattcodes zeigt ihn mit Notiz „Mitarbeiter: Name“).
+   - Rabattcodes haben eine neue Art „Endpreis (€)“ (Ticket kostet genau X Euro).
+   Einrichten: 30_vorteile.sql im SQL-Editor ausführen (nach 29), Website hochladen. Keine Edge Function nötig.

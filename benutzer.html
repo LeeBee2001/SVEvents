@@ -65,6 +65,7 @@
     <div class="dlg-foot">
       <div class="left">
         <button class="btn secondary" type="button" id="uPwChange">Passwort ändern</button>
+        <button class="btn secondary" type="button" id="uPerk">Vorteil vergeben</button>
         <button class="btn secondary" type="button" id="uDelete">Löschen</button>
       </div>
       <button class="btn secondary" type="button" data-close>Abbrechen</button>
@@ -103,6 +104,23 @@
     <div class="dlg-foot">
       <button class="btn secondary" type="button" data-close>Abbrechen</button>
       <button class="btn" type="submit">Passwort setzen</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="perkDlg">
+  <form class="dlg" id="perkForm">
+    <div class="dlg-head"><h2>Vorteil vergeben</h2></div>
+    <div class="dlg-body">
+      <p class="muted small" id="perkWho"></p>
+      <div class="field"><label for="perkTpl">Vorlage (mit Gratis-Ticket und/oder Gutschein)</label><select id="perkTpl"></select></div>
+      <div class="field"><label for="perkEv">Event</label><select id="perkEv"></select></div>
+      <div class="hint">Wer für dieses Event schon ein Ticket oder einen Code hat, bekommt nichts doppelt. Die Vorteile stehen danach unter „Meine Vorteile“ bei der Person.</div>
+      <div id="perkOut" class="notice" hidden></div>
+    </div>
+    <div class="dlg-foot">
+      <button class="btn secondary" type="button" data-close>Schließen</button>
+      <button class="btn" type="submit">Vergeben</button>
     </div>
   </form>
 </dialog>
@@ -296,6 +314,7 @@
     $('uSlot').innerHTML = '<option value="">Eigene Zeiten</option>' + slots.map((s) => '<option value="' + s.id + '">' + esc(s.name) + ' (' + esc(fmt(s.starts_at)) + ' – ' + esc(SV.fmtTime(s.ends_at)) + ')</option>').join('');
     $('uPwChange').hidden = !p;
     $('uDelete').hidden = !p || self;
+    $('uPerk').hidden = !p || (p.role === 'admin');
     sel = p ? {
       types: new Set(tyAcc.filter((a) => a.user_id === p.id).map((a) => a.ticket_type_id)),
       events: new Set(evAcc.filter((a) => a.user_id === p.id).map((a) => a.event_id)),
@@ -416,6 +435,31 @@
         $('credsText').textContent = 'Neues Passwort für ' + editing.name + ': ' + pw;
         $('credsDlg').showModal();
       } catch (err) { SV.fail(err); }
+    });
+  });
+
+
+  // ---------- Vorteil nachträglich vergeben ----------
+  $('uPerk').addEventListener('click', async () => {
+    if (!editing) return;
+    const r = await sb.from('user_templates').select('*').order('name');
+    if (r.error) return SV.fail(r.error);
+    const list = r.data.filter((t) => t.gift_type_name || t.voucher_kind);
+    if (!list.length) return SV.toast('Keine Rechte-Vorlage hat ein Gratis-Ticket oder einen Gutschein. Lege das unter „Mehrere Benutzer“ in einer Vorlage fest.', 'bad');
+    $('perkWho').textContent = editing.name;
+    $('perkTpl').innerHTML = list.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+    $('perkEv').innerHTML = events.map((e) => '<option value="' + e.id + '">' + esc(e.name) + '</option>').join('');
+    $('perkOut').hidden = true;
+    $('perkDlg').showModal();
+  });
+  $('perkForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await SV.busy(e.submitter, async () => {
+      const r = await sb.rpc('grant_perks', { p_user: editing.id, p_event: $('perkEv').value, p_template: $('perkTpl').value });
+      if (r.error) return SV.fail(r.error);
+      const d = r.data || {};
+      $('perkOut').textContent = (d.gift ? 'Gratis-Ticket angelegt. ' : 'Kein neues Gratis-Ticket (schon vorhanden oder nicht in der Vorlage). ') + (d.code ? 'Gutschein-Code: ' + d.code : 'Kein neuer Gutschein.');
+      $('perkOut').hidden = false;
     });
   });
 

@@ -137,6 +137,19 @@
         <label class="check"><input id="tpScan" type="checkbox"> Einlass scannen</label>
       </div>
       <div class="field"><span class="label">Aktionen, bei denen mitgearbeitet wird</span><div id="tpCamps"></div></div>
+      <div class="field">
+        <span class="label">Vorteile im gewählten Event</span>
+        <label for="tpGift" class="small muted">Gratis-Ticket der Ticketart (leer = keins; gibt es die Ticketart im Event nicht, wird sie als Admin-Ticketart für 0 € angelegt)</label>
+        <input id="tpGift" maxlength="60" list="tpGiftList" placeholder="z. B. Mitarbeiter"><datalist id="tpGiftList"></datalist>
+      </div>
+      <div class="field">
+        <label for="tpVKind">Einmal-Gutschein (zufälliger Code pro Person)</label>
+        <select id="tpVKind"><option value="">Kein Gutschein</option><option value="price">Endpreis (€)</option><option value="percent">Prozent Nachlass</option><option value="amount">Fester Betrag Nachlass (€)</option><option value="free">Gratis-Ticket</option></select>
+        <div id="tpVMore" hidden style="margin-top:8px">
+          <div class="field" id="tpVValWrap"><label for="tpVVal" id="tpVValLbl">Endpreis in €</label><input id="tpVVal" type="text" inputmode="decimal" placeholder="z. B. 3"></div>
+          <div class="field"><label for="tpVType">Gilt für Ticketart</label><input id="tpVType" maxlength="60" list="tpGiftList" placeholder="leer = alle Ticketarten"></div>
+        </div>
+      </div>
     </div>
     <div class="dlg-foot">
       <div class="left"><button class="btn secondary" type="button" id="tpDel">Löschen</button></div>
@@ -266,7 +279,7 @@
       esc(fmt(s.starts_at) + ' – ' + fmtTime(s.ends_at)) + (s.event_id ? ' · ' + esc(evName(s.event_id)) : ' · für alle Events') + '</div></div>' +
       '<button class="btn secondary sm" type="button" data-slot="' + s.id + '">Bearbeiten</button></div>').join('') : '<p class="muted small">Noch keine Zeitfenster.</p>';
     $('tplList').innerHTML = tpls.length ? tpls.map((t) => {
-      const parts = [t.sell ? 'Verkauf' : '', t.scan ? 'Einlass' : '', t.campaign_ids.length ? t.campaign_ids.length + (t.campaign_ids.length === 1 ? ' Aktion' : ' Aktionen') : ''].filter(Boolean);
+      const parts = [t.sell ? 'Verkauf' : '', t.scan ? 'Einlass' : '', t.campaign_ids.length ? t.campaign_ids.length + (t.campaign_ids.length === 1 ? ' Aktion' : ' Aktionen') : '', t.gift_type_name ? 'Gratis-Ticket' : '', t.voucher_kind ? 'Gutschein' : ''].filter(Boolean);
       return '<div class="tpl-item"><div class="grow"><b>' + esc(t.name) + '</b><div class="muted small">' + esc(parts.join(', ') || 'nur ansehen') + '</div></div>' +
         '<button class="btn secondary sm" type="button" data-tpl="' + t.id + '">Bearbeiten</button></div>';
     }).join('') : '<p class="muted small">Noch keine Rechte-Vorlagen.</p>';
@@ -347,7 +360,7 @@
         const r = rows[i];
         r.status = 'Wird angelegt …'; renderRows();
         const t = tplOf(r), sl = slots.find((s) => s.id === r.slot), stn = stations.find((s) => s.id === r.station);
-        let id = null, email = r.email.trim().toLowerCase(), warn = '';
+        let id = null, email = r.email.trim().toLowerCase(), warn = '', perk = '';
         try {
           for (let tries = 0; tries < 5; tries++) {
             try {
@@ -374,9 +387,14 @@
           if (stn && sl) {
             const x = await sb.from('shifts').insert({ station_id: stn.id, user_id: id, starts_at: sl.starts_at, ends_at: sl.ends_at, note: sl.name }); if (x.error) throw x.error;
           }
-        } catch (e) { warn = 'Rechte/Schicht nicht gesetzt: ' + SV.errText(e); }
+          if (t && evId && (t.gift_type_name || t.voucher_kind)) {
+            const g = await sb.rpc('grant_perks', { p_user: id, p_event: evId, p_template: t.id });
+            if (g.error) throw g.error;
+            perk = (g.data && g.data.gift ? 'Gratis-Ticket' : '') + (g.data && g.data.code ? (g.data && g.data.gift ? ', ' : '') + 'Gutschein ' + g.data.code : '');
+          }
+        } catch (e) { warn = 'Rechte/Schicht/Vorteil nicht gesetzt: ' + SV.errText(e); }
         r.status = warn ? 'Angelegt, aber: ' + warn : 'Angelegt ✓';
-        results.push({ name: r.name.trim(), email: email, password: r.pw, tpl: t ? t.name : 'nur ansehen', slot: sl ? slotLabel(sl) : 'unbegrenzt', station: stn ? stn.name : '', event: evId ? evName(evId) : '', warn: warn, base: base });
+        results.push({ name: r.name.trim(), email: email, password: r.pw, tpl: t ? t.name : 'nur ansehen', slot: sl ? slotLabel(sl) : 'unbegrenzt', station: stn ? stn.name : '', event: evId ? evName(evId) : '', warn: warn, base: base, perk: perk });
         renderRows();
       }
     });
@@ -390,7 +408,7 @@
     if (!ok.length) return '';
     return 'SVEvents – Zugangsdaten\nAdresse: ' + ok[0].base + '\n\n' + ok.map((r) =>
       r.name + (r.tpl ? ' (' + r.tpl + ')' : '') + '\nE-Mail: ' + r.email + '\nPasswort: ' + r.password +
-      '\nGültig: ' + r.slot + (r.station ? '\nStation: ' + r.station : '')).join('\n\n');
+      '\nGültig: ' + r.slot + (r.station ? '\nStation: ' + r.station : '') + (r.perk ? '\nVorteil: ' + r.perk + ' (siehe „Meine Vorteile“)' : '')).join('\n\n');
   }
   function showResults() {
     const ok = results.filter((r) => !r.failed), bad = results.filter((r) => r.failed);
@@ -399,7 +417,7 @@
     $('credSheet').innerHTML = ok.map((r, i) => '<div class="cred-card"><h3>' + esc(r.name) + '</h3>' +
       '<div class="role">' + esc([r.event, r.tpl, r.station].filter(Boolean).join(' · ')) + '</div><div class="qr" id="qr' + i + '"></div>' +
       '<dl><dt>Adresse</dt><dd>' + esc(r.base.replace(/^https?:\/\//, '')) + '</dd><dt>E-Mail</dt><dd>' + esc(r.email) + '</dd><dt>Passwort</dt><dd class="mono">' + esc(r.password) + '</dd>' +
-      '<dt>Gültig</dt><dd>' + esc(r.slot) + '</dd></dl></div>').join('');
+      '<dt>Gültig</dt><dd>' + esc(r.slot) + '</dd>' + (r.perk ? '<dt>Vorteil</dt><dd>' + esc(r.perk) + '</dd>' : '') + '</dl></div>').join('');
     ok.forEach((r, i) => { try { SV.renderQR($('qr' + i), r.base, 76); } catch (e) { /* QR optional */ } });
     $('resultPart').scrollIntoView({ behavior: 'smooth' });
   }
@@ -457,15 +475,36 @@
     $('tpScan').checked = t ? t.scan : false;
     $('tpCamps').innerHTML = campaigns.length ? campaigns.map((c) => '<label class="check"><input type="checkbox" data-c="' + c.id + '"' + (t && t.campaign_ids.indexOf(c.id) >= 0 ? ' checked' : '') + '> ' + esc(c.name) + '</label>').join('')
       : '<p class="muted small">Noch keine Aktionen.</p>';
+    $('tpGift').value = t && t.gift_type_name ? t.gift_type_name : '';
+    $('tpVKind').value = t && t.voucher_kind ? t.voucher_kind : '';
+    $('tpVVal').value = t && t.voucher_value != null ? String(Number(t.voucher_value)).replace('.', ',') : '';
+    $('tpVType').value = t && t.voucher_type_name ? t.voucher_type_name : '';
+    $('tpGiftList').innerHTML = Array.from(new Set(types.map((y) => y.name))).map((n) => '<option value="' + esc(n) + '">').join('');
+    syncVoucher();
     $('tpDel').hidden = !t;
     $('tplDlg').showModal(); $('tpName').focus();
   }
+  function syncVoucher() {
+    const k = $('tpVKind').value;
+    $('tpVMore').hidden = !k;
+    $('tpVValWrap').hidden = k === 'free';
+    $('tpVValLbl').textContent = k === 'percent' ? 'Prozent (1–100)' : k === 'price' ? 'Endpreis in €' : 'Betrag in €';
+  }
+  $('tpVKind').addEventListener('change', syncVoucher);
   $('tplNew').addEventListener('click', () => openTpl(null));
   $('tplList').addEventListener('click', (e) => { const b = e.target.closest('[data-tpl]'); if (b) openTpl(tpls.find((t) => t.id === b.dataset.tpl)); });
   $('tplForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const rec = { name: $('tpName').value.trim(), sell: $('tpSell').checked, scan: $('tpScan').checked,
-      campaign_ids: SV.$$('#tpCamps [data-c]').filter((c) => c.checked).map((c) => c.dataset.c) };
+      campaign_ids: SV.$$('#tpCamps [data-c]').filter((c) => c.checked).map((c) => c.dataset.c),
+      gift_type_name: $('tpGift').value.trim() || null, voucher_kind: $('tpVKind').value || null, voucher_value: null,
+      voucher_type_name: $('tpVKind').value ? ($('tpVType').value.trim() || null) : null };
+    if (rec.voucher_kind && rec.voucher_kind !== 'free') {
+      const v = parseFloat(String($('tpVVal').value).replace(',', '.'));
+      if (!(v > 0)) return SV.toast('Bitte einen Wert größer als 0 für den Gutschein eingeben.', 'bad');
+      if (rec.voucher_kind === 'percent' && v > 100) return SV.toast('Prozent darf höchstens 100 sein.', 'bad');
+      rec.voucher_value = v;
+    }
     await SV.busy(e.submitter, async () => {
       const r = editTpl ? await sb.from('user_templates').update(rec).eq('id', editTpl.id) : await sb.from('user_templates').insert(rec);
       if (r.error) return SV.fail(r.error);
