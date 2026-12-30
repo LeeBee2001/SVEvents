@@ -59,6 +59,7 @@
       </div>
       <div class="panel" style="margin-bottom:18px">
         <h2 style="margin-bottom:6px">3. Personen</h2>
+        <label class="check"><input type="checkbox" id="replOn" checked> Bei vorhandenen Konten die bisherigen Schichten in diesem Event durch den neuen Plan ersetzen (Passwort und Zugang bleiben, nur der Einsatz wird aktualisiert)</label>
         <div class="tablewrap"><table class="data"><thead><tr><th>Anlegen</th><th>Name</th><th>Einsatz</th><th>Konto</th></tr></thead><tbody id="pBody"></tbody></table></div>
         <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
           <button class="btn lg" type="button" id="goBtn">Alles anlegen</button>
@@ -199,7 +200,7 @@
       const shifts = p.shifts.map((s) => esc(plan.stationsP.get(s.station).name + ' ' + (/^\d+$/.test(s.label) ? s.label : '')).trim()).join(', ');
       return '<tr><td><input type="checkbox" data-p="' + i + '"' + (p.unsure || (ex && ex.role === 'admin') ? '' : ' checked') + ' aria-label="Anlegen"></td><td>' + esc(p.name) +
         (p.notes.size ? ' <span class="muted small">(' + esc(Array.from(p.notes).join(', ')) + ')</span>' : '') + (p.unsure ? '<div class="dp-warn">unsicher im Plan, bitte prüfen</div>' : '') + '</td><td>' + shifts + '</td><td>' +
-        (ex ? (ex.role === 'admin' ? 'Admin (wird übersprungen)' : 'Konto vorhanden, nur Schichten') : 'neues Konto') + '</td></tr>';
+        (ex ? (ex.role === 'admin' ? 'Admin (wird übersprungen)' : 'Konto vorhanden: Zugang bleibt, Einsatz wird aktualisiert') : 'neues Konto') + '</td></tr>';
     }).join('');
     $('labBody').addEventListener('change', (e) => { const i = e.target.dataset.lab; if (i != null) document.querySelector('[data-new="' + i + '"]').hidden = e.target.value !== '__new'; });
     $('prev').hidden = false;
@@ -277,6 +278,20 @@
             } catch (e) { log(p.name + ': FEHLER ' + e.message); results.push({ failed: true, name: p.name }); continue; }
           }
           try {
+            if (ex) {   // vorhandenes Konto: Zugang bleibt, Gültigkeit wird nur erweitert, alte Schichten ersetzt
+              const lo = ex.valid_from && new Date(ex.valid_from) < new Date(from) ? ex.valid_from : from;
+              const hi = ex.valid_until && new Date(ex.valid_until) > new Date(until) ? ex.valid_until : until;
+              const upd = {};
+              if (ex.valid_from) upd.valid_from = lo;
+              if (ex.valid_until) upd.valid_until = hi;
+              if (Object.keys(upd).length) { const u = await sb.from('profiles').update(upd).eq('id', id); if (u.error) throw u.error; Object.assign(ex, upd); }
+              if ($('replOn').checked) {
+                const evSt = stations.filter((x) => x.event_id === ev).map((x) => x.id);
+                const d = await sb.from('shifts').delete().eq('user_id', id).in('station_id', evSt);
+                if (d.error) throw d.error;
+                Array.from(have).filter((k) => k.startsWith(id + '|')).forEach((k) => have.delete(k));
+              }
+            }
             const myTpls = Array.from(new Set(p.shifts.map((s) => stTpl[s.station]).filter(Boolean))).map((tid) => tpls.find((t) => t.id === tid)).filter(Boolean);
             for (const t of myTpls) {
               if (t.scan) { const x = await sb.from('event_access').upsert({ user_id: id, event_id: ev }, { onConflict: 'user_id,event_id', ignoreDuplicates: true }); if (x.error) throw x.error; }
@@ -307,7 +322,7 @@
       } catch (e) { SV.fail(e); }
     });
     showResults();
-    try { const pr = await sb.from('profiles').select('id,name,email,role'); if (!pr.error) profiles = pr.data; } catch (e) { /* egal */ }
+    try { const pr = await sb.from('profiles').select('id,name,email,role,valid_from,valid_until'); if (!pr.error) profiles = pr.data; } catch (e) { /* egal */ }
   });
 
   function showResults() {
@@ -316,21 +331,21 @@
     $('resultInfo').textContent = ok.length + ' Personen bearbeitet' + (results.length > ok.length ? ', ' + (results.length - ok.length) + ' fehlgeschlagen (siehe Protokoll oben)' : '') + '.';
     $('credSheet').innerHTML = ok.map((r) => '<div class="cred-card"><h3>' + esc(r.name) + '</h3><dl>' +
       '<dt>Adresse</dt><dd>' + esc(r.base.replace(/^https?:\/\//, '')) + '</dd><dt>E-Mail</dt><dd>' + esc(r.email) + '</dd>' +
-      '<dt>Passwort</dt><dd class="mono">' + (r.existing ? 'bisheriges Passwort' : esc(r.pw)) + '</dd>' +
+      '<dt>Passwort</dt><dd class="mono">' + (r.existing ? 'unverändert (bisheriges Passwort)' : esc(r.pw)) + '</dd>' +
       '<dt>Einsatz</dt><dd>' + esc(r.shifts.join('; ')) + '</dd>' + (r.perk ? '<dt>Vorteil</dt><dd>' + esc(r.perk) + '</dd>' : '') + '</dl></div>').join('');
     $('resultPart').scrollIntoView({ behavior: 'smooth' });
   }
   $('resPrint').addEventListener('click', () => window.print());
   $('resCopy').addEventListener('click', () => {
     const ok = results.filter((r) => !r.failed);
-    SV.copyText('SVEvents – Zugangsdaten\nAdresse: ' + (ok[0] ? ok[0].base : '') + '\n\n' + ok.map((r) => r.name + '\nE-Mail: ' + r.email + '\nPasswort: ' + (r.existing ? 'bisheriges Passwort' : r.pw) + '\nEinsatz: ' + r.shifts.join('; ') + (r.perk ? '\nVorteil: ' + r.perk : '')).join('\n\n'));
+    SV.copyText('SVEvents – Zugangsdaten\nAdresse: ' + (ok[0] ? ok[0].base : '') + '\n\n' + ok.map((r) => r.name + '\nE-Mail: ' + r.email + '\nPasswort: ' + (r.existing ? 'unverändert (bisheriges Passwort)' : r.pw) + '\nEinsatz: ' + r.shifts.join('; ') + (r.perk ? '\nVorteil: ' + r.perk : '')).join('\n\n'));
     SV.toast('Kopiert');
   });
 
   // ---------- Daten ----------
   const res = await Promise.all([
     SV.loadEvents(), sb.from('stations').select('id,event_id,name,kind'), sb.from('time_slots').select('*').order('starts_at'),
-    sb.from('user_templates').select('*').order('name'), sb.from('profiles').select('id,name,email,role'), sb.from('ticket_types').select('*')
+    sb.from('user_templates').select('*').order('name'), sb.from('profiles').select('id,name,email,role,valid_from,valid_until'), sb.from('ticket_types').select('*')
   ]);
   try { [res[1], res[2], res[3], res[4], res[5]].forEach((r) => { if (r.error) throw r.error; }); } catch (e) { return SV.fail(e); }
   events = res[0]; stations = res[1].data; slots = res[2].data; tpls = res[3].data; profiles = res[4].data; types = res[5].data;

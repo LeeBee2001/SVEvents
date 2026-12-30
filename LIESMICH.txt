@@ -248,3 +248,5 @@ SVEvents – Webseite
      pro Station eine Rechte-Vorlage (z. B. Einlass); Personen mit Haken.
    - Anlegen: je Person ein Konto (vorhandene Namen werden nur um Schichten ergänzt), Gültigkeit von der ersten bis zur letzten Schicht,
      alle Schichten, Rechte aus den Vorlagen und Vorteile (Gratis-Ticket, Gutschein). Danach Zugangskarten zum Kopieren oder Drucken.
+   Vorhandene Konten: Passwort und Zugang bleiben unverändert. Ihr Einsatz wird aktualisiert (bisherige Schichten in diesem Event werden ersetzt,
+   abschaltbar per Haken), und ein befristeter Zugang wird bei Bedarf bis zur letzten Schicht verlängert (nie verkürzt).
