@@ -240,3 +240,11 @@ SVEvents – Webseite
      Den Code nennen sie beim Ticketkauf im Vorverkauf; er läuft über die normalen Rabattcodes (Seite Rabattcodes zeigt ihn mit Notiz „Mitarbeiter: Name“).
    - Rabattcodes haben eine neue Art „Endpreis (€)“ (Ticket kostet genau X Euro).
    Einrichten: 30_vorteile.sql im SQL-Editor ausführen (nach 29), Website hochladen. Keine Edge Function nötig.
+
+29. Dienstplan einfügen (Seite „Dienstplan einfügen“ unter Verwaltung, kein SQL nötig).
+   - Den Plan als Text einfügen: Überschrift mit Doppelpunkt = Station, darunter „1,2,3: Name, Name“. Ohne Nummern (Aufbau, Abbau)
+     ein Name pro Zeile. Name in Klammern oder mit ?? = unsicher (Haken standardmäßig aus). Klasse in Klammern, z. B. Ben (5a), ist nur ein Hinweis.
+   - Vorschau: Schichten (1, 2, 3, Aufbau, Abbau) einem Zeitfenster zuordnen oder neue Zeiten eintippen; Stationen werden gefunden oder angelegt;
+     pro Station eine Rechte-Vorlage (z. B. Einlass); Personen mit Haken.
+   - Anlegen: je Person ein Konto (vorhandene Namen werden nur um Schichten ergänzt), Gültigkeit von der ersten bis zur letzten Schicht,
+     alle Schichten, Rechte aus den Vorlagen und Vorteile (Gratis-Ticket, Gutschein). Danach Zugangskarten zum Kopieren oder Drucken.

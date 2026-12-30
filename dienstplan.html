@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f3f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1115" media="(prefers-color-scheme: dark)">
+<title>Dienstplan einfügen – SVEvents</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script src="theme.js"></script>
+<link rel="stylesheet" href="style.css">
+<style>
+  .dp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 0 14px; }
+  .dp-new { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+  .dp-warn { color: #b26a00; font-size: 13px; }
+  .tablewrap td, .tablewrap th { vertical-align: top; }
+  .cred-sheet { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4mm; margin-top: 14px; }
+  .cred-card { border: 1.5px dashed var(--line); border-radius: 6px; padding: 12px 14px; background: var(--surface); break-inside: avoid; page-break-inside: avoid; }
+  .cred-card h3 { margin: 0 0 4px; font-size: 17px; }
+  .cred-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-size: 13px; }
+  .cred-card dt { color: var(--muted); } .cred-card dd { margin: 0; overflow-wrap: anywhere; }
+  .cred-card .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; font-weight: 700; }
+  @media print { .cred-card { height: 62mm; box-sizing: border-box; border-color: #666; } }
+</style>
+</head>
+<body>
+<main id="content" hidden>
+  <div class="page-head noprint">
+    <div>
+      <h1>Dienstplan einfügen</h1>
+      <p class="muted">Den Plan einfach so einfügen, wie du ihn hast. Stationen, Schichten und Personen werden erkannt, Konten und Schichten angelegt.</p>
+    </div>
+    <div class="actions"><a class="btn secondary" href="benutzer-mehrere.html">Mehrere Benutzer</a></div>
+  </div>
+
+  <div id="inPart" class="noprint">
+    <div class="panel" style="margin-bottom:18px">
+      <div class="field"><label for="evSel">Event</label><select id="evSel"></select></div>
+      <div class="field">
+        <label for="planIn">Dienstplan</label>
+        <textarea id="planIn" rows="14" placeholder="Garderobe:&#10;1,2,3: Anna Beispiel, Ben Muster&#10;&#10;Fotobox:&#10;1: Clara, Dora&#10;2: (Emil), Finn&#10;&#10;Aufbau:&#10;Anna Beispiel&#10;Ben Muster"></textarea>
+        <div class="hint">Eine Überschrift mit Doppelpunkt je Station. Darunter „Schichtnummern: Namen“. Ohne Nummern (z. B. Aufbau, Abbau) einfach ein Name pro Zeile. Ein Name in Klammern oder mit „??“ gilt als unsicher und wird nicht automatisch angelegt. Eine Klasse in Klammern, z. B. „Ben (5a)“, wird nur als Hinweis gelesen.</div>
+      </div>
+      <button class="btn" type="button" id="parseBtn">Einlesen</button>
+    </div>
+
+    <div id="prev" hidden>
+      <div class="panel" style="margin-bottom:18px">
+        <h2 style="margin-bottom:6px">1. Schichten und Zeiten</h2>
+        <p class="hint" style="margin-top:0">Wähle für jede Schicht das passende Zeitfenster (aus „Mehrere Benutzer“) oder gib neue Zeiten ein.</p>
+        <div class="tablewrap"><table class="data"><thead><tr><th>Schicht</th><th>Zeit</th></tr></thead><tbody id="labBody"></tbody></table></div>
+      </div>
+      <div class="panel" style="margin-bottom:18px">
+        <h2 style="margin-bottom:6px">2. Stationen und Rechte</h2>
+        <p class="hint" style="margin-top:0">Wer an einer Station arbeitet, bekommt die gewählten Rechte (z. B. „Einlass“ zum Scannen). Fehlende Stationen werden angelegt.</p>
+        <div class="tablewrap"><table class="data"><thead><tr><th>Station</th><th>Status</th><th>Rechte-Vorlage</th></tr></thead><tbody id="stBody"></tbody></table></div>
+      </div>
+      <div class="panel" style="margin-bottom:18px">
+        <h2 style="margin-bottom:6px">3. Personen</h2>
+        <div class="tablewrap"><table class="data"><thead><tr><th>Anlegen</th><th>Name</th><th>Einsatz</th><th>Konto</th></tr></thead><tbody id="pBody"></tbody></table></div>
+        <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap">
+          <button class="btn lg" type="button" id="goBtn">Alles anlegen</button>
+          <span class="muted small" id="goInfo"></span>
+        </div>
+        <div id="log" class="small muted" style="margin-top:10px"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="resultPart" hidden>
+    <div class="page-head noprint" style="margin-top:8px">
+      <div><h2>Zugangsdaten</h2><p class="muted" id="resultInfo"></p></div>
+      <div class="actions">
+        <button class="btn secondary" type="button" id="resCopy">Als Text kopieren</button>
+        <button class="btn" type="button" id="resPrint">Drucken / Als PDF speichern</button>
+      </div>
+    </div>
+    <div class="notice noprint">Die Passwörter werden nur jetzt angezeigt. Drucke oder kopiere sie, bevor du die Seite verlässt.</div>
+    <div class="cred-sheet" id="credSheet"></div>
+  </div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+<script>
+(async function () {
+  const ctx = await SV.start({ page: 'dienstplan', roles: ['admin'] });
+  if (!ctx) return;
+  const sb = ctx.sb;
+  const { $, esc, fmt, fmtTime } = SV;
+  let events = [], stations = [], slots = [], tpls = [], profiles = [], types = [];
+  let plan = null, results = [];
+
+  // ---------- Einlesen ----------
+  const norm = (s) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  function parseName(raw) {
+    let t = raw.trim(), unsure = false, note = '';
+    if (!t) return null;
+    if (/^\(.*\)$/.test(t)) { unsure = true; t = t.slice(1, -1).trim(); }
+    t = t.replace(/\(([^)]*)\)/g, (m, g) => { if (/\?/.test(g)) unsure = true; else if (g.trim()) note = g.trim(); return ' '; });
+    if (/\?/.test(t)) unsure = true;
+    t = t.replace(/\?+/g, '').replace(/\s+/g, ' ').trim();
+    return t ? { name: t, unsure: unsure, note: note } : null;
+  }
+  function splitNames(s) { return s.split(/,|;|\sund\s/).map(parseName).filter(Boolean); }
+  function expandNums(s) {
+    const out = [];
+    s.split(',').forEach((p) => {
+      const m = p.trim().match(/^(\d+)\s*[-–]\s*(\d+)$/);
+      if (m) { for (let i = +m[1]; i <= +m[2]; i++) out.push(String(i)); } else if (/^\d+$/.test(p.trim())) out.push(p.trim());
+    });
+    return out;
+  }
+  function parsePlan(text) {
+    const stationsP = new Map(), people = new Map(), labels = [];
+    let cur = null;
+    const addShift = (names, label) => {
+      if (!stationsP.has(norm(cur))) stationsP.set(norm(cur), { name: cur, labels: new Set() });
+      stationsP.get(norm(cur)).labels.add(label);
+      if (!labels.includes(label)) labels.push(label);
+      names.forEach((n) => {
+        const k = norm(n.name);
+        if (!people.has(k)) people.set(k, { name: n.name, unsure: false, notes: new Set(), shifts: [] });
+        const p = people.get(k);
+        if (n.unsure) p.unsure = true;
+        if (n.note) p.notes.add(n.note);
+        if (!p.shifts.some((s) => s.station === norm(cur) && s.label === label)) p.shifts.push({ station: norm(cur), label: label });
+      });
+    };
+    text.split(/\r?\n/).forEach((line) => {
+      const l = line.trim();
+      if (!l) return;
+      const head = l.match(/^([^:]+):\s*$/);
+      if (head && !/^\d/.test(head[1].trim())) { cur = head[1].trim(); return; }
+      if (!cur) return;
+      const num = l.match(/^(\d[\d,\s\-–]*)[:.]\s*(.*)$/);
+      if (num) {
+        const nums = expandNums(num[1]);
+        if (nums.length) { nums.forEach((n) => addShift(splitNames(num[2]), n)); return; }
+      }
+      addShift(splitNames(l), cur);   // ohne Nummer: Schicht heißt wie die Station (z. B. Aufbau)
+    });
+    return { stationsP: stationsP, people: people, labels: labels };
+  }
+
+  // ---------- Hilfen ----------
+  function mailFromName(name) {
+    const local = name.trim().toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, '.').replace(/[^a-z0-9._-]/g, '').replace(/\.{2,}/g, '.').replace(/^\./, '').replace(/\.$/, '');
+    return local ? local + '@svevents.thgsv' : '';
+  }
+  function genPassword() {
+    const a = 'abcdefghjkmnpqrstuvwxyz23456789', b = new Uint32Array(12); crypto.getRandomValues(b);
+    let s = ''; for (let i = 0; i < 12; i++) { s += a[b[i] % a.length]; if (i === 3 || i === 7) s += '-'; }
+    return s;
+  }
+  async function callAdmin(body) {
+    const r = await sb.functions.invoke('admin-users', { body: body });
+    if (r.error) {
+      let msg = r.error.message || '';
+      try { const j = await r.error.context.json(); if (j && j.error) msg = j.error; } catch (e) { /* keine Details */ }
+      throw new Error(msg);
+    }
+    if (r.data && r.data.error) throw new Error(r.data.error);
+    return r.data;
+  }
+  const curEv = () => $('evSel').value;
+  const slotLabel = (s) => s.name + ' (' + fmt(s.starts_at) + ' – ' + fmtTime(s.ends_at) + ')';
+  function guessSlot(label) {
+    const l = label.toLowerCase(), cand = slots.filter((s) => !s.event_id || s.event_id === curEv());
+    return (cand.find((s) => s.name.toLowerCase() === l) || cand.find((s) => s.name.toLowerCase() === 'schicht ' + l) ||
+            cand.find((s) => new RegExp('(^|\\s)' + l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s|$)').test(s.name.toLowerCase())) || {}).id || '';
+  }
+  function guessTpl(stName) {
+    const n = stName.toLowerCase();
+    return (tpls.find((t) => n.includes(t.name.toLowerCase()) || t.name.toLowerCase().includes(n)) || {}).id || '';
+  }
+
+  // ---------- Vorschau ----------
+  function renderPreview() {
+    const slotOpts = '<option value="">Bitte wählen</option><option value="__new">Neue Zeiten eingeben …</option>' +
+      slots.filter((s) => !s.event_id || s.event_id === curEv()).map((s) => '<option value="' + s.id + '">' + esc(slotLabel(s)) + '</option>').join('');
+    $('labBody').innerHTML = plan.labels.map((lb, i) => '<tr><td><b>' + esc(/^\d+$/.test(lb) ? 'Schicht ' + lb : lb) + '</b></td><td>' +
+      '<select data-lab="' + i + '">' + slotOpts + '</select>' +
+      '<div class="dp-new" data-new="' + i + '" hidden><input type="datetime-local" data-from="' + i + '" aria-label="Von"><input type="datetime-local" data-until="' + i + '" aria-label="Bis"></div></td></tr>').join('');
+    plan.labels.forEach((lb, i) => { const sel = document.querySelector('[data-lab="' + i + '"]'); sel.value = guessSlot(lb) || ''; });
+    const tplOpts = '<option value="">Keine (nur ansehen)</option>' + tpls.map((t) => '<option value="' + t.id + '">' + esc(t.name) + '</option>').join('');
+    const stArr = Array.from(plan.stationsP.values());
+    $('stBody').innerHTML = stArr.map((s, i) => {
+      const ex = stations.find((x) => x.event_id === curEv() && norm(x.name) === norm(s.name));
+      return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + (ex ? 'vorhanden' : 'wird angelegt') + '</td><td><select data-st="' + i + '">' + tplOpts + '</select></td></tr>';
+    }).join('');
+    stArr.forEach((s, i) => { document.querySelector('[data-st="' + i + '"]').value = guessTpl(s.name); });
+    const ppl = Array.from(plan.people.values());
+    $('pBody').innerHTML = ppl.map((p, i) => {
+      const ex = profiles.find((x) => norm(x.name || '') === norm(p.name));
+      const shifts = p.shifts.map((s) => esc(plan.stationsP.get(s.station).name + ' ' + (/^\d+$/.test(s.label) ? s.label : '')).trim()).join(', ');
+      return '<tr><td><input type="checkbox" data-p="' + i + '"' + (p.unsure || (ex && ex.role === 'admin') ? '' : ' checked') + ' aria-label="Anlegen"></td><td>' + esc(p.name) +
+        (p.notes.size ? ' <span class="muted small">(' + esc(Array.from(p.notes).join(', ')) + ')</span>' : '') + (p.unsure ? '<div class="dp-warn">unsicher im Plan, bitte prüfen</div>' : '') + '</td><td>' + shifts + '</td><td>' +
+        (ex ? (ex.role === 'admin' ? 'Admin (wird übersprungen)' : 'Konto vorhanden, nur Schichten') : 'neues Konto') + '</td></tr>';
+    }).join('');
+    $('labBody').addEventListener('change', (e) => { const i = e.target.dataset.lab; if (i != null) document.querySelector('[data-new="' + i + '"]').hidden = e.target.value !== '__new'; });
+    $('prev').hidden = false;
+    $('goInfo').textContent = ppl.length + ' Personen, ' + stArr.length + ' Stationen, ' + plan.labels.length + ' Schichten erkannt.';
+  }
+
+  $('parseBtn').addEventListener('click', () => {
+    plan = parsePlan($('planIn').value);
+    if (!plan.people.size) return SV.toast('Nichts erkannt. Prüfe, ob jede Station eine Überschrift mit Doppelpunkt hat.', 'bad');
+    renderPreview();
+    $('prev').scrollIntoView({ behavior: 'smooth' });
+  });
+
+  // ---------- Anlegen ----------
+  const log = (t) => { $('log').innerHTML += esc(t) + '<br>'; };
+  $('goBtn').addEventListener('click', async () => {
+    const ev = curEv();
+    if (!ev) return SV.toast('Bitte ein Event wählen.', 'bad');
+    const labSlot = {};   // label -> {id, starts_at, ends_at, name}
+    for (let i = 0; i < plan.labels.length; i++) {
+      const lb = plan.labels[i], v = document.querySelector('[data-lab="' + i + '"]').value;
+      if (!v) return SV.toast('Bitte für „' + lb + '“ ein Zeitfenster wählen.', 'bad');
+      if (v === '__new') {
+        const f = document.querySelector('[data-from="' + i + '"]').value, u = document.querySelector('[data-until="' + i + '"]').value;
+        if (!f || !u || SV.fromLocalInput(u) <= SV.fromLocalInput(f)) return SV.toast('Bitte für „' + lb + '“ gültige Zeiten (von < bis) eingeben.', 'bad');
+        labSlot[lb] = { id: null, name: /^\d+$/.test(lb) ? 'Schicht ' + lb : lb, starts_at: SV.fromLocalInput(f), ends_at: SV.fromLocalInput(u) };
+      } else labSlot[lb] = slots.find((s) => s.id === v);
+    }
+    const stArr = Array.from(plan.stationsP.values()), stTpl = {};
+    stArr.forEach((s, i) => { stTpl[norm(s.name)] = document.querySelector('[data-st="' + i + '"]').value; });
+    const ppl = Array.from(plan.people.values()).filter((p, i) => document.querySelector('[data-p="' + i + '"]').checked);
+    if (!ppl.length) return SV.toast('Keine Person ausgewählt.', 'bad');
+    const ok = await SV.confirmBox(ppl.length + ' Personen werden angelegt bzw. mit Schichten versehen.', { title: 'Jetzt anlegen?', ok: 'Anlegen' });
+    if (!ok) return;
+    const base = location.origin + location.pathname.replace(/[^/]*$/, '');
+    $('log').innerHTML = ''; results = [];
+    await SV.busy($('goBtn'), async () => {
+      try {
+        // Zeitfenster anlegen
+        for (const lb of Object.keys(labSlot)) {
+          const s = labSlot[lb];
+          if (s.id) continue;
+          const r = await sb.from('time_slots').insert({ name: s.name, event_id: ev, starts_at: s.starts_at, ends_at: s.ends_at }).select().single();
+          if (r.error) throw r.error;
+          labSlot[lb] = r.data; slots.push(r.data);
+        }
+        // Stationen anlegen
+        const stId = {};
+        for (const s of stArr) {
+          const ex = stations.find((x) => x.event_id === ev && norm(x.name) === norm(s.name));
+          if (ex) { stId[norm(s.name)] = ex.id; continue; }
+          const r = await sb.from('stations').insert({ event_id: ev, name: s.name, kind: 'plain' }).select('id,event_id,name,kind').single();
+          if (r.error) throw r.error;
+          stId[norm(s.name)] = r.data.id; stations.push(r.data);
+          log('Station angelegt: ' + s.name);
+        }
+        // Personen
+        const existShifts = await sb.from('shifts').select('station_id,user_id,starts_at').in('station_id', Object.values(stId));
+        const have = new Set((existShifts.data || []).map((x) => x.user_id + '|' + x.station_id + '|' + new Date(x.starts_at).getTime()));
+        const doneTpl = (id, t) => (doneTpl.m[id] = doneTpl.m[id] || new Set()).has(t.id) ? false : (doneTpl.m[id].add(t.id), true);
+        doneTpl.m = {};
+        for (const p of ppl) {
+          const ex = profiles.find((x) => norm(x.name || '') === norm(p.name));
+          if (ex && ex.role === 'admin') { log(p.name + ': Admin, übersprungen.'); continue; }
+          const sls = p.shifts.map((s) => labSlot[s.label]);
+          const from = sls.reduce((a, s) => (a == null || new Date(s.starts_at) < new Date(a) ? s.starts_at : a), null);
+          const until = sls.reduce((a, s) => (a == null || new Date(s.ends_at) > new Date(a) ? s.ends_at : a), null);
+          let id = ex ? ex.id : null, email = ex ? ex.email : mailFromName(p.name), pw = ex ? '' : genPassword(), warn = '', perk = '';
+          if (!ex) {
+            const taken = new Set(profiles.map((x) => (x.email || '').toLowerCase()));
+            if (taken.has(email)) { const [l, d] = email.split('@'); for (let n = 2; n < 100; n++) { if (!taken.has(l + n + '@' + d)) { email = l + n + '@' + d; break; } } }
+            try {
+              const res = await callAdmin({ action: 'create', email: email, password: pw, name: p.name, role: 'seller', valid_from: from, valid_until: until });
+              id = res.id; profiles.push({ id: id, name: p.name, email: email, role: 'seller' });
+            } catch (e) { log(p.name + ': FEHLER ' + e.message); results.push({ failed: true, name: p.name }); continue; }
+          }
+          try {
+            const myTpls = Array.from(new Set(p.shifts.map((s) => stTpl[s.station]).filter(Boolean))).map((tid) => tpls.find((t) => t.id === tid)).filter(Boolean);
+            for (const t of myTpls) {
+              if (t.scan) { const x = await sb.from('event_access').upsert({ user_id: id, event_id: ev }, { onConflict: 'user_id,event_id', ignoreDuplicates: true }); if (x.error) throw x.error; }
+              if (t.sell) {
+                const ids = types.filter((y) => y.event_id === ev && !y.admin_only).map((y) => ({ user_id: id, ticket_type_id: y.id }));
+                if (ids.length) { const x = await sb.from('type_access').upsert(ids, { onConflict: 'user_id,ticket_type_id', ignoreDuplicates: true }); if (x.error) throw x.error; }
+              }
+              if ((t.campaign_ids || []).length) { const x = await sb.from('campaign_access').upsert(t.campaign_ids.map((c) => ({ user_id: id, campaign_id: c })), { onConflict: 'user_id,campaign_id', ignoreDuplicates: true }); if (x.error) throw x.error; }
+              if ((t.gift_type_name || t.voucher_kind) && doneTpl(id, t)) {
+                const g = await sb.rpc('grant_perks', { p_user: id, p_event: ev, p_template: t.id });
+                if (g.error) throw g.error;
+                if (g.data && (g.data.gift || g.data.code)) perk += (perk ? ', ' : '') + (g.data.gift ? 'Gratis-Ticket' : '') + (g.data.code ? (g.data.gift ? ' + ' : '') + 'Gutschein ' + g.data.code : '');
+              }
+            }
+            const newShifts = [];
+            p.shifts.forEach((s) => {
+              const sl = labSlot[s.label], key = id + '|' + stId[s.station] + '|' + new Date(sl.starts_at).getTime();
+              if (have.has(key)) return;
+              have.add(key);
+              newShifts.push({ station_id: stId[s.station], user_id: id, starts_at: sl.starts_at, ends_at: sl.ends_at, note: sl.name });
+            });
+            if (newShifts.length) { const x = await sb.from('shifts').insert(newShifts); if (x.error) throw x.error; }
+          } catch (e) { warn = SV.errText(e); log(p.name + ': Rechte/Schichten nicht vollständig: ' + warn); }
+          results.push({ name: p.name, email: email, pw: pw, existing: !!ex, perk: perk, warn: warn, base: base,
+            shifts: p.shifts.map((s) => plan.stationsP.get(s.station).name + (/^\d+$/.test(s.label) ? ' ' + s.label : '') + ' (' + fmtTime(labSlot[s.label].starts_at) + '–' + fmtTime(labSlot[s.label].ends_at) + ')') });
+          log(p.name + ': ✓');
+        }
+      } catch (e) { SV.fail(e); }
+    });
+    showResults();
+    try { const pr = await sb.from('profiles').select('id,name,email,role'); if (!pr.error) profiles = pr.data; } catch (e) { /* egal */ }
+  });
+
+  function showResults() {
+    const ok = results.filter((r) => !r.failed);
+    $('resultPart').hidden = false;
+    $('resultInfo').textContent = ok.length + ' Personen bearbeitet' + (results.length > ok.length ? ', ' + (results.length - ok.length) + ' fehlgeschlagen (siehe Protokoll oben)' : '') + '.';
+    $('credSheet').innerHTML = ok.map((r) => '<div class="cred-card"><h3>' + esc(r.name) + '</h3><dl>' +
+      '<dt>Adresse</dt><dd>' + esc(r.base.replace(/^https?:\/\//, '')) + '</dd><dt>E-Mail</dt><dd>' + esc(r.email) + '</dd>' +
+      '<dt>Passwort</dt><dd class="mono">' + (r.existing ? 'bisheriges Passwort' : esc(r.pw)) + '</dd>' +
+      '<dt>Einsatz</dt><dd>' + esc(r.shifts.join('; ')) + '</dd>' + (r.perk ? '<dt>Vorteil</dt><dd>' + esc(r.perk) + '</dd>' : '') + '</dl></div>').join('');
+    $('resultPart').scrollIntoView({ behavior: 'smooth' });
+  }
+  $('resPrint').addEventListener('click', () => window.print());
+  $('resCopy').addEventListener('click', () => {
+    const ok = results.filter((r) => !r.failed);
+    SV.copyText('SVEvents – Zugangsdaten\nAdresse: ' + (ok[0] ? ok[0].base : '') + '\n\n' + ok.map((r) => r.name + '\nE-Mail: ' + r.email + '\nPasswort: ' + (r.existing ? 'bisheriges Passwort' : r.pw) + '\nEinsatz: ' + r.shifts.join('; ') + (r.perk ? '\nVorteil: ' + r.perk : '')).join('\n\n'));
+    SV.toast('Kopiert');
+  });
+
+  // ---------- Daten ----------
+  const res = await Promise.all([
+    SV.loadEvents(), sb.from('stations').select('id,event_id,name,kind'), sb.from('time_slots').select('*').order('starts_at'),
+    sb.from('user_templates').select('*').order('name'), sb.from('profiles').select('id,name,email,role'), sb.from('ticket_types').select('*')
+  ]);
+  try { [res[1], res[2], res[3], res[4], res[5]].forEach((r) => { if (r.error) throw r.error; }); } catch (e) { return SV.fail(e); }
+  events = res[0]; stations = res[1].data; slots = res[2].data; tpls = res[3].data; profiles = res[4].data; types = res[5].data;
+  $('evSel').innerHTML = events.map((e) => '<option value="' + e.id + '">' + esc(e.name) + '</option>').join('');
+  $('evSel').addEventListener('change', () => { if (plan) renderPreview(); });
+})();
+</script>
+</body>
+</html>
